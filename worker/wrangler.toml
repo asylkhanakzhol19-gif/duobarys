@@ -1,0 +1,26 @@
+name = "tilmash-ai"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Мини-қосымшаның мекенжайы (GitHub Pages т.б.)
+APP_URL = "https://USERNAME.github.io/tilmash/"
+# Бір адамға күніне ИИ хабарламалар саны
+DAILY_LIMIT = "40"
+# Модель атауы (Google AI Studio-да тегін қолжетімді модель)
+MODEL = "gemini-flash-latest"
+# "1" болса, Telegram-сыз браузерден де ИИ жұмыс істейді (тексеру үшін)
+ALLOW_WEB = "0"
+
+# Құпиялар (файлға жазба!):
+#   wrangler secret put GEMINI_API_KEY
+#   wrangler secret put BOT_TOKEN
+#   wrangler secret put WEBHOOK_SECRET
+
+[[kv_namespaces]]
+binding = "KV"
+id = "ОСЫНДА_KV_ID"
+
+[triggers]
+# Күн сайын 14:00 UTC = 19:00 Алматы уақыты
+crons = ["0 14 * * *"]
