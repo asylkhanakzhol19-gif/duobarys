@@ -55,7 +55,7 @@ wrangler deploy
 ### 5. Қосымшаны серверге қосу
 `app/config.js` файлында:
 ```js
-AI_URL: 'https://tilmash-ai.USERNAME.workers.dev/chat'
+AI_URL: 'https://duobarys.asylkhanakzhol19.workers.dev/chat'
 ```
 Файлды GitHub-та жаңарт.
 
