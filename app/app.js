@@ -29,8 +29,8 @@ const pad = n => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d); };
 const weekKey = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dayKey(d); };
-const mascot = (cls = 'mascot', pose = 'hello') => '<img class="' + cls + '" src="img/barys-' + pose + '.webp" alt="" aria-hidden="true" draggable="false">';
-['hello', 'think', 'read', 'party', 'trophy', 'sad'].forEach(p => { const i = new Image(); i.src = 'img/barys-' + p + '.webp'; });
+const mascot = (cls = 'mascot', pose = 'hello') => '<img class="' + cls + '" src="barys-' + pose + '.webp" alt="" aria-hidden="true" draggable="false">';
+['hello', 'think', 'read', 'party', 'trophy', 'sad'].forEach(p => { const i = new Image(); i.src = 'barys-' + p + '.webp'; });
 const orn = cls => '<svg class="orn ' + (cls || '') + '" aria-hidden="true"><use href="#orn"/></svg>';
 const haptic = t => { try { tg && tg.HapticFeedback.notificationOccurred(t); } catch (e) {} };
 const tap = () => { try { tg && tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
@@ -227,7 +227,12 @@ function srsGrade(en, ok) {
   r[0] = ok ? Math.min(r[0] + 1, GAP.length - 1) : Math.max(0, r[0] - 2);
   r[1] = Date.now() + GAP[r[0]] * DAY;
 }
-const allWords = () => U.flatMap(u => u.words.map(w => ({ en: w[0], kk: w[1], e: w[2], u: u.id })));
+const UNIT_W = new Set(U.flatMap(u => u.words.map(w => w[0].toLowerCase())));
+const PK = (() => { const seen = new Set(UNIT_W); return (window.PACKS || []).map(p => ({ id: p.id, lv: p.lv, t: p.t, i: p.i,
+  words: p.w.split(';').map(x => x.split('|')).filter(([en, kk]) => { const k = (en || '').toLowerCase(); if (!kk || seen.has(k)) return false; seen.add(k); return true; }).map(([en, kk]) => ({ en, kk, e: '', u: p.id })) })); })();
+const UNIT_WORDS = U.flatMap(u => u.words.map(w => ({ en: w[0], kk: w[1], e: w[2], u: u.id })));
+const ALL_WORDS = UNIT_WORDS.concat(PK.flatMap(p => p.words));
+const allWords = () => ALL_WORDS;
 const WMAP = Object.fromEntries(allWords().map(w => [w.en, w]));
 const learned = () => Object.keys(S.srs).filter(k => WMAP[k]);
 const dueWords = () => { const n = Date.now(); return learned().filter(k => S.srs[k][1] <= n); };
@@ -252,6 +257,8 @@ const BADGES = [
   ['s30', '🏅', '30 күн қатарынан', () => S.best >= 30],
   ['w50', '📚', '50 сөз', () => learned().length >= 50],
   ['w150', '🧠', '150 сөз', () => learned().length >= 150],
+  ['w500', '📦', '500 сөз', () => learned().length >= 500],
+  ['w1000', '🏛️', '1000 сөз', () => learned().length >= 1000],
   ['perf', '💯', 'Қатесіз сабақ', () => S.perfect >= 1],
   ['speak', '🎤', 'Алғаш сөйледің', () => S.sk.speak >= 1],
   ['dlg', '💬', '10 диалог', () => S.sk.read >= 10],
@@ -401,7 +408,7 @@ function grammarHtml(u) {
 function openUnit(i) {
   const u = U[i], d = uDone(u.id);
   let h = '<div class="row" style="margin-bottom:10px"><span class="emo">' + u.icon + '</span><div class="grow"><small class="muted">' + u.lv + ' · ' + (i + 1) + '-бөлім · ' + d + '/' + STEPS + '</small><h2 style="margin:0">' + esc(u.title) + '</h2></div><button class="x" id="shX" aria-label="Жабу">✕</button></div>';
-  if (u.img) h += '<img class="uImg" src="img/' + u.img + '.webp" alt="">';
+  if (u.img) h += '<img class="uImg" src="' + u.img + '.webp" alt="">';
   h += '<div class="canDo">🎯 Бұл бөлімнен кейін: <b>' + esc(u.can) + '</b></div>';
   STEP_INFO.forEach(([ic, t, s], k) => {
     const st = d > k ? 'done' : '';
@@ -468,7 +475,7 @@ function playVideo(ui) {
     clearTimeout(timer);
     const s = sc[i];
     $('#vid').innerHTML = orn('o1') + orn('o2') + '<div class="scene"><span class="k in1">' + esc(s.k) + '</span>' +
-      (s.emo ? '<span class="emo pop">' + esc(s.emo) + '</span>' : '') + (s.mascot ? mascot('mascot pop', s.pose || 'read') : '') + (s.img ? '<img class="uImg pop" src="img/' + s.img + '.webp" alt="">' : '') +
+      (s.emo ? '<span class="emo pop">' + esc(s.emo) + '</span>' : '') + (s.mascot ? mascot('mascot pop', s.pose || 'read') : '') + (s.img ? '<img class="uImg pop" src="' + s.img + '.webp" alt="">' : '') +
       (s.t ? '<div class="t in2">' + esc(s.t) + '</div>' : '') + (s.s ? '<div class="s in3">' + esc(s.s) + '</div>' : '') + '</div>';
     $('#cap').textContent = s.cap || '';
     $$('#segs i').forEach((x, k) => x.classList.toggle('on', k <= i));
@@ -584,6 +591,17 @@ function levelExam(lv) {
   });
   return shuffle(items).slice(0, 24);
 }
+function packLesson(p) {
+  const fresh = p.words.filter(w => !S.srs[w.en]).slice(0, 8);
+  if (!fresh.length) return [];
+  const pool = p.words.length >= 4 ? p.words : allWords();
+  const ws = shuffle(fresh);
+  const items = fresh.map(w => ({ t: 'card', w }));
+  if (ws.length >= 4) items.push(mk.match(ws.slice(0, 4)));
+  ws.forEach((w, k) => items.push(k % 4 === 0 ? mk.pick(w, pool, 'kk2en') : k % 4 === 1 ? mk.listen(w, pool) : k % 4 === 2 ? mk.pick(w, pool, 'en2kk') : mk.type(w)));
+  if (ws.length >= 8) items.push(mk.match(ws.slice(4, 8)));
+  return items;
+}
 function mistakeLesson() {
   const all = allWords();
   return S.mistakes.slice(0, 10).map(m => {
@@ -623,6 +641,14 @@ function startLesson(list, meta) {
   function ready(v) { const c = $('#chk'); if (c) c.disabled = !v; }
   function renderEx(ex) {
     const B = $('#lB'); foot();
+    if (ex.t === 'card') {
+      B.innerHTML = '<p class="exKind">Жаңа сөз</p><div class="wcard">' + (ex.w.e ? '<span class="emo">' + esc(ex.w.e) + '</span>' : '') + '<b>' + esc(ex.w.en) + '</b><span class="kk">' + esc(ex.w.kk) + '</span><div class="row" style="justify-content:center;gap:10px"><button class="say" id="cd1" aria-label="Тыңдау">🔊</button><button class="say" id="cd2" aria-label="Баяу тыңдау">🐢</button></div></div><p class="muted small center">Дауыстап қайтала 🗣️</p>';
+      $('#cd1').onclick = () => speak(ex.w.en); $('#cd2').onclick = () => speak(ex.w.en, { slow: true });
+      setTimeout(() => speak(ex.w.en), 250);
+      $('#lF').innerHTML = '<button class="btn b-sky wide" id="cdNext">Түсіндім →</button>';
+      $('#cdNext').onclick = () => { L.done++; next(); };
+      return;
+    }
     if (ex.t === 'pick') {
       const q = ex.dir === 'en2kk' ? ex.w.en : ex.w.kk;
       B.innerHTML = '<p class="exKind">' + (ex.dir === 'en2kk' ? 'Бұл сөз қалай аударылады?' : 'Ағылшынша қалай болады?') + '</p>' +
@@ -803,6 +829,7 @@ function startLesson(list, meta) {
       xp = m.kind === 'exam' ? 50 : 10 + (L.wrong === 0 ? 5 : 0) + (test ? 10 : 0);
       if (m.unit !== undefined) { const id = U[m.unit].id; S.done[id] = Math.max(uDone(id), m.step + 1); learnWords(U[m.unit]); }
       if (m.kind === 'dialog') S.sk.read++;
+      if (m.kind === 'pack') { const now = Date.now(); (m.words || []).forEach(en => { if (!S.srs[en]) S.srs[en] = [1, now + GAP[1] * DAY]; }); }
       if (m.kind === 'exam') S.exam[m.lv] = Math.max(S.exam[m.lv] || 0, acc);
       addXP(xp); S.lessons++; if (L.wrong === 0) S.perfect++;
       logDay(m.kind === 'review' ? 'r' : 'l');
@@ -976,7 +1003,23 @@ function drawChat(typing) {
 /* ═════════════ Сөздік және ережелер ═════════════ */
 let WQ = '', WSEG = 'words';
 function renderWords() {
-  let h = '<div class="seg"><button data-seg="words" aria-pressed="' + (WSEG === 'words') + '">📚 Сөздер</button><button data-seg="rules" aria-pressed="' + (WSEG === 'rules') + '">📖 Ережелер</button></div>';
+  let h = '<div class="seg"><button data-seg="words" aria-pressed="' + (WSEG === 'words') + '">📚 Сөздер</button><button data-seg="packs" aria-pressed="' + (WSEG === 'packs') + '">📦 Пакеттер</button><button data-seg="rules" aria-pressed="' + (WSEG === 'rules') + '">📖 Ережелер</button></div>';
+  if (WSEG === 'packs') {
+    const mine = level();
+    h += '<p class="muted small" style="margin:0 0 10px">Тақырып бойынша ' + PK.reduce((a, p) => a + p.words.length, 0) + ' сөз. Әр сабақта 8 жаңа сөз үйренесің, сосын олар қайталауға түседі.</p>';
+    ['A1', 'A2', 'B1'].forEach(lv => {
+      const ps = PK.filter(p => p.lv === lv); if (!ps.length) return;
+      h += '<h3 class="rlH">' + lv + (lv === mine || (mine === 'A0' && lv === 'A1') || (mine === 'A2+' && lv === 'A2') ? ' · <span class="tagS">сенің деңгейің</span>' : '') + '</h3>';
+      ps.forEach(p => {
+        const n = p.words.filter(w => S.srs[w.en]).length, tot = p.words.length, pc = Math.round(n / tot * 100);
+        h += '<div class="card row pack"><span class="emo" style="font-size:34px">' + p.i + '</span><div class="grow"><b>' + esc(p.t) + '</b><div class="bar2" style="margin:6px 0 4px"><i style="width:' + pc + '%"></i></div><small class="muted">' + n + ' / ' + tot + ' сөз</small></div><button class="btn ' + (n >= tot ? 'b-ghost' : 'b-sky') + '" data-pk="' + p.id + '"' + (n >= tot ? ' disabled' : '') + '>' + (n >= tot ? '✓' : n ? 'Жалғастыру' : 'Бастау') + '</button></div>';
+      });
+    });
+    $('#tab-words').innerHTML = h;
+    $$('#tab-words [data-seg]').forEach(b => b.onclick = () => { WSEG = b.dataset.seg; renderWords(); });
+    $$('#tab-words [data-pk]').forEach(b => b.onclick = () => { const p = PK.find(x => x.id === b.dataset.pk); const l = packLesson(p); startLesson(l, { kind: 'pack', pack: p.id, words: l.filter(x => x.t === 'card').map(x => x.w.en) }); });
+    return;
+  }
   if (WSEG === 'rules') {
     h += '<p class="muted small" style="margin:0 0 10px">Барлық ереже бір жерде. Ашылған бөлімдердің ережесін кез келген уақытта оқи аласың.</p>';
     LEVELS.forEach(L => {
