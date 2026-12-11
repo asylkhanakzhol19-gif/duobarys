@@ -7,6 +7,7 @@ const CFG = window.APP_CONFIG || {};
 const U = window.UNITS, LEVELS = window.LEVELS, PLACE = window.PLACEMENT, QUOTES = window.QUOTES || [];
 const ORDER = ['A0', 'A1', 'A2', 'A2+', 'B1'];
 const STEPS = 6;
+const NEW3 = ['u31', 'u32', 'u33', 'u34', 'u35', 'u36', 'u37', 'u38'];
 const NEW_IDS = ['u15', 'u16', 'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'u24', 'u25', 'u26', 'u27', 'u28', 'u29', 'u30'];
 const DAY = 864e5, GAP = [0, 1, 2, 4, 7, 15, 30];
 const KEY = 'tilmash-v1';
@@ -28,7 +29,8 @@ const pad = n => String(n).padStart(2, '0');
 const dayKey = (d = new Date()) => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 const addDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return dayKey(d); };
 const weekKey = () => { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return dayKey(d); };
-const mascot = (cls = 'mascot') => '<svg class="' + cls + '" aria-hidden="true"><use href="#barys"/></svg>';
+const mascot = (cls = 'mascot', pose = 'hello') => '<img class="' + cls + '" src="img/barys-' + pose + '.webp" alt="" aria-hidden="true" draggable="false">';
+['hello', 'think', 'read', 'party', 'trophy', 'sad'].forEach(p => { const i = new Image(); i.src = 'img/barys-' + p + '.webp'; });
 const orn = cls => '<svg class="orn ' + (cls || '') + '" aria-hidden="true"><use href="#orn"/></svg>';
 const haptic = t => { try { tg && tg.HapticFeedback.notificationOccurred(t); } catch (e) {} };
 const tap = () => { try { tg && tg.HapticFeedback.impactOccurred('light'); } catch (e) {} };
@@ -62,12 +64,32 @@ try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(),
 function migrate(st) {
   st.sk = Object.assign({ listen: 0, speak: 0, read: 0, write: 0 }, st.sk || {});
   st.exam = st.exam || {}; st.log = st.log || {};
-  if ((st.v || 1) >= 2) return st;
+  if ((st.v || 1) >= 3) return st;
+  if ((st.v || 1) < 2) migrate2(st);
+  autoDone(st, NEW3);
+  if ((st.news || 0) >= 2) st.news = 2;
+  st.v = 3;
+  return st;
+}
+function autoDone(st, ids) {
+  const old = U.filter(u => !ids.includes(u.id));
+  U.forEach((u, i) => {
+    if (!ids.includes(u.id) || st.done[u.id]) return;
+    const laterStarted = U.slice(i + 1).some(x => !ids.includes(x.id) && (st.done[x.id] || 0) > 0);
+    const levelDone = old.filter(x => x.lv === u.lv).every(x => (st.done[x.id] || 0) >= STEPS);
+    if (laterStarted || levelDone) {
+      st.done[u.id] = STEPS;
+      const now = Date.now(); u.words.forEach(w => { if (!st.srs[w[0]]) st.srs[w[0]] = [2, now + GAP[2] * DAY]; });
+    }
+  });
+}
+function migrate2(st) {
   Object.keys(st.done || {}).forEach(id => { if (st.done[id] >= 4) st.done[id] = STEPS; });
-  const old = U.filter(u => !NEW_IDS.includes(u.id));
+  const V1 = ['u1', 'u2', 'u3', 'u4', 'u5', 'u6', 'u7', 'u8', 'u9', 'u10', 'u11', 'u12', 'u13', 'u14'];
+  const old = U.filter(u => V1.includes(u.id));
   U.forEach((u, i) => {
     if (!NEW_IDS.includes(u.id) || st.done[u.id]) return;
-    const laterStarted = U.slice(i + 1).some(x => !NEW_IDS.includes(x.id) && (st.done[x.id] || 0) > 0);
+    const laterStarted = U.slice(i + 1).some(x => V1.includes(x.id) && (st.done[x.id] || 0) > 0);
     const levelDone = old.filter(x => x.lv === u.lv).every(x => (st.done[x.id] || 0) >= STEPS);
     if (laterStarted || levelDone) {
       st.done[u.id] = STEPS;
@@ -75,8 +97,7 @@ function migrate(st) {
     }
   });
   if (st.placedOnce) st.onboarded = !!st.name;
-  st.v = 2; st.news = 0;
-  return st;
+  st.news = 0;
 }
 S = migrate(S);
 
@@ -191,7 +212,7 @@ function unitState(i) {
 function curUnit() { return U.findIndex((u, k) => unitState(k) !== 'done'); }
 function level() {
   const i = curUnit();
-  const cur = i < 0 ? 'A2+' : U[i].lv;
+  const cur = i < 0 ? 'B1' : U[i].lv;
   return ORDER.indexOf(S.placeLv) > ORDER.indexOf(cur) ? S.placeLv : cur;
 }
 const lvUnits = lv => U.filter(u => u.lv === lv);
@@ -206,7 +227,12 @@ function srsGrade(en, ok) {
   r[0] = ok ? Math.min(r[0] + 1, GAP.length - 1) : Math.max(0, r[0] - 2);
   r[1] = Date.now() + GAP[r[0]] * DAY;
 }
-const allWords = () => U.flatMap(u => u.words.map(w => ({ en: w[0], kk: w[1], e: w[2], u: u.id })));
+const UNIT_W = new Set(U.flatMap(u => u.words.map(w => w[0].toLowerCase())));
+const PK = (() => { const seen = new Set(UNIT_W); return (window.PACKS || []).map(p => ({ id: p.id, lv: p.lv, t: p.t, i: p.i,
+  words: p.w.split(';').map(x => x.split('|')).filter(([en, kk]) => { const k = (en || '').toLowerCase(); if (!kk || seen.has(k)) return false; seen.add(k); return true; }).map(([en, kk]) => ({ en, kk, e: '', u: p.id })) })); })();
+const UNIT_WORDS = U.flatMap(u => u.words.map(w => ({ en: w[0], kk: w[1], e: w[2], u: u.id })));
+const ALL_WORDS = UNIT_WORDS.concat(PK.flatMap(p => p.words));
+const allWords = () => ALL_WORDS;
 const WMAP = Object.fromEntries(allWords().map(w => [w.en, w]));
 const learned = () => Object.keys(S.srs).filter(k => WMAP[k]);
 const dueWords = () => { const n = Date.now(); return learned().filter(k => S.srs[k][1] <= n); };
@@ -231,6 +257,8 @@ const BADGES = [
   ['s30', '🏅', '30 күн қатарынан', () => S.best >= 30],
   ['w50', '📚', '50 сөз', () => learned().length >= 50],
   ['w150', '🧠', '150 сөз', () => learned().length >= 150],
+  ['w500', '📦', '500 сөз', () => learned().length >= 500],
+  ['w1000', '🏛️', '1000 сөз', () => learned().length >= 1000],
   ['perf', '💯', 'Қатесіз сабақ', () => S.perfect >= 1],
   ['speak', '🎤', 'Алғаш сөйледің', () => S.sk.speak >= 1],
   ['dlg', '💬', '10 диалог', () => S.sk.read >= 10],
@@ -238,6 +266,7 @@ const BADGES = [
   ['A0', '🥉', 'A0 аяқталды', () => lvDone('A0')],
   ['A1', '🥈', 'A1 аяқталды', () => lvDone('A1')],
   ['A2', '🥇', 'A2 аяқталды', () => lvDone('A2')],
+  ['B1', '👑', 'B1 аяқталды', () => lvDone('B1')],
   ['cert', '📜', 'Алғашқы сертификат', () => Object.keys(S.exam).length >= 1],
   ['chat', '🧑‍🏫', 'Ұстазбен сөйлесу', () => S.chats >= 1],
   ['xp500', '✨', '500 XP', () => S.xp >= 500],
@@ -379,6 +408,7 @@ function grammarHtml(u) {
 function openUnit(i) {
   const u = U[i], d = uDone(u.id);
   let h = '<div class="row" style="margin-bottom:10px"><span class="emo">' + u.icon + '</span><div class="grow"><small class="muted">' + u.lv + ' · ' + (i + 1) + '-бөлім · ' + d + '/' + STEPS + '</small><h2 style="margin:0">' + esc(u.title) + '</h2></div><button class="x" id="shX" aria-label="Жабу">✕</button></div>';
+  if (u.img) h += '<img class="uImg" src="img/' + u.img + '.webp" alt="">';
   h += '<div class="canDo">🎯 Бұл бөлімнен кейін: <b>' + esc(u.can) + '</b></div>';
   STEP_INFO.forEach(([ic, t, s], k) => {
     const st = d > k ? 'done' : '';
@@ -425,12 +455,12 @@ function confetti() {
 /* ═════════════ Видеосабақ ═════════════ */
 function buildScenes(u) {
   const s = [];
-  s.push({ k: u.lv + ' · Видеосабақ', emo: u.icon, t: u.title, s: u.grammar.title, cap: 'Бүгін үйренетініміз: ' + u.grammar.title, dur: 4200 });
+  s.push({ k: u.lv + ' · Видеосабақ', emo: u.img ? '' : u.icon, img: u.img, t: u.title, s: u.grammar.title, cap: 'Бүгін үйренетініміз: ' + u.grammar.title, dur: 4200 });
   u.grammar.text.forEach((line, i) => s.push({ k: 'Ереже ' + (i + 1), mascot: true, s: line, cap: line, kk: line, dur: 3200 + line.length * 55 }));
   u.grammar.ex.forEach(([en, kk]) => s.push({ k: 'Мысал', t: en, s: kk, en, cap: kk, dur: 5200 }));
   u.words.forEach(([en, kk, e]) => s.push({ k: 'Жаңа сөз', emo: e, t: en, s: kk, en, cap: en + ' — ' + kk, dur: 3900 }));
   u.sentences.slice(0, 3).forEach(([en, kk]) => s.push({ k: 'Сөйлем', t: en, s: kk, en, cap: kk, dur: 5200 }));
-  s.push({ k: withName('Жарайсың, {n}!'), mascot: true, t: 'Сабақ аяқталды', s: 'Енді жаттығуға көшейік — үйренгеніңді бекітеміз.', cap: '', dur: 3000, end: true });
+  s.push({ k: withName('Жарайсың, {n}!'), mascot: true, pose: 'party', t: 'Сабақ аяқталды', s: 'Енді жаттығуға көшейік — үйренгеніңді бекітеміз.', cap: '', dur: 3000, end: true });
   return s;
 }
 function playVideo(ui) {
@@ -445,7 +475,7 @@ function playVideo(ui) {
     clearTimeout(timer);
     const s = sc[i];
     $('#vid').innerHTML = orn('o1') + orn('o2') + '<div class="scene"><span class="k in1">' + esc(s.k) + '</span>' +
-      (s.emo ? '<span class="emo pop">' + esc(s.emo) + '</span>' : '') + (s.mascot ? mascot('mascot pop') : '') +
+      (s.emo ? '<span class="emo pop">' + esc(s.emo) + '</span>' : '') + (s.mascot ? mascot('mascot pop', s.pose || 'read') : '') + (s.img ? '<img class="uImg pop" src="img/' + s.img + '.webp" alt="">' : '') +
       (s.t ? '<div class="t in2">' + esc(s.t) + '</div>' : '') + (s.s ? '<div class="s in3">' + esc(s.s) + '</div>' : '') + '</div>';
     $('#cap').textContent = s.cap || '';
     $$('#segs i').forEach((x, k) => x.classList.toggle('on', k <= i));
@@ -559,7 +589,18 @@ function levelExam(lv) {
     const a = [() => mk.pick(ws[0], p, 'kk2en'), () => mk.listen(ws[1], p), () => mk.tiles(ss[0], sp), () => mk.gap(ss[1], sp), () => mk.quiz(pick(u.dlg.q)), () => mk.type(ws[2])];
     items.push(a[k % a.length](), a[(k + 3) % a.length]());
   });
-  return shuffle(items);
+  return shuffle(items).slice(0, 24);
+}
+function packLesson(p) {
+  const fresh = p.words.filter(w => !S.srs[w.en]).slice(0, 8);
+  if (!fresh.length) return [];
+  const pool = p.words.length >= 4 ? p.words : allWords();
+  const ws = shuffle(fresh);
+  const items = fresh.map(w => ({ t: 'card', w }));
+  if (ws.length >= 4) items.push(mk.match(ws.slice(0, 4)));
+  ws.forEach((w, k) => items.push(k % 4 === 0 ? mk.pick(w, pool, 'kk2en') : k % 4 === 1 ? mk.listen(w, pool) : k % 4 === 2 ? mk.pick(w, pool, 'en2kk') : mk.type(w)));
+  if (ws.length >= 8) items.push(mk.match(ws.slice(4, 8)));
+  return items;
 }
 function mistakeLesson() {
   const all = allWords();
@@ -600,10 +641,18 @@ function startLesson(list, meta) {
   function ready(v) { const c = $('#chk'); if (c) c.disabled = !v; }
   function renderEx(ex) {
     const B = $('#lB'); foot();
+    if (ex.t === 'card') {
+      B.innerHTML = '<p class="exKind">Жаңа сөз</p><div class="wcard">' + (ex.w.e ? '<span class="emo">' + esc(ex.w.e) + '</span>' : '') + '<b>' + esc(ex.w.en) + '</b><span class="kk">' + esc(ex.w.kk) + '</span><div class="row" style="justify-content:center;gap:10px"><button class="say" id="cd1" aria-label="Тыңдау">🔊</button><button class="say" id="cd2" aria-label="Баяу тыңдау">🐢</button></div></div><p class="muted small center">Дауыстап қайтала 🗣️</p>';
+      $('#cd1').onclick = () => speak(ex.w.en); $('#cd2').onclick = () => speak(ex.w.en, { slow: true });
+      setTimeout(() => speak(ex.w.en), 250);
+      $('#lF').innerHTML = '<button class="btn b-sky wide" id="cdNext">Түсіндім →</button>';
+      $('#cdNext').onclick = () => { L.done++; next(); };
+      return;
+    }
     if (ex.t === 'pick') {
       const q = ex.dir === 'en2kk' ? ex.w.en : ex.w.kk;
       B.innerHTML = '<p class="exKind">' + (ex.dir === 'en2kk' ? 'Бұл сөз қалай аударылады?' : 'Ағылшынша қалай болады?') + '</p>' +
-        '<div class="prompt">' + mascot() + '<div class="bubble"><span class="emo" style="font-size:34px">' + esc(ex.w.e) + '</span> ' + esc(q) + (ex.dir === 'en2kk' ? ' <button class="say" data-say="' + esc(ex.w.en) + '" aria-label="Тыңдау">🔊</button>' : '') + '</div></div>' +
+        '<div class="prompt">' + mascot('mascot', 'think') + '<div class="bubble"><span class="emo" style="font-size:34px">' + esc(ex.w.e) + '</span> ' + esc(q) + (ex.dir === 'en2kk' ? ' <button class="say" data-say="' + esc(ex.w.en) + '" aria-label="Тыңдау">🔊</button>' : '') + '</div></div>' +
         '<div class="opts">' + ex.opts.map((o, i) => '<button class="opt" data-i="' + i + '">' + esc(ex.dir === 'en2kk' ? o.kk : o.en) + '</button>').join('') + '</div>';
       if (ex.dir === 'en2kk') speak(ex.w.en);
       bindOpts(B, i => ex.opts[i]);
@@ -643,7 +692,7 @@ function startLesson(list, meta) {
     } else if (ex.t === 'dlisten' || ex.t === 'dread') {
       const lis = ex.t === 'dlisten';
       B.innerHTML = '<p class="exKind">' + (lis ? 'Тыңда: бұл сөйлем нені білдіреді?' : 'Бұл сөйлем нені білдіреді?') + '</p>' +
-        (lis ? '<div class="listen"><button id="ls1" aria-label="Тыңдау">🔊</button><button class="slow" id="ls2" aria-label="Баяу тыңдау">🐢</button></div>' : '<div class="prompt">' + mascot() + '<div class="bubble">' + esc(ex.en) + '</div></div>') +
+        (lis ? '<div class="listen"><button id="ls1" aria-label="Тыңдау">🔊</button><button class="slow" id="ls2" aria-label="Баяу тыңдау">🐢</button></div>' : '<div class="prompt">' + mascot('mascot', 'think') + '<div class="bubble">' + esc(ex.en) + '</div></div>') +
         '<div class="opts">' + ex.opts.map((o, i) => '<button class="opt" data-i="' + i + '">' + esc(o) + '</button>').join('') + '</div>';
       if (lis) { $('#ls1').onclick = () => speak(ex.en, { who: ex.who }); $('#ls2').onclick = () => speak(ex.en, { slow: true, who: ex.who }); setTimeout(() => speak(ex.en, { who: ex.who }), 300); }
       bindOpts(B, i => ex.opts[i]);
@@ -780,6 +829,7 @@ function startLesson(list, meta) {
       xp = m.kind === 'exam' ? 50 : 10 + (L.wrong === 0 ? 5 : 0) + (test ? 10 : 0);
       if (m.unit !== undefined) { const id = U[m.unit].id; S.done[id] = Math.max(uDone(id), m.step + 1); learnWords(U[m.unit]); }
       if (m.kind === 'dialog') S.sk.read++;
+      if (m.kind === 'pack') { const now = Date.now(); (m.words || []).forEach(en => { if (!S.srs[en]) S.srs[en] = [1, now + GAP[1] * DAY]; }); }
       if (m.kind === 'exam') S.exam[m.lv] = Math.max(S.exam[m.lv] || 0, acc);
       addXP(xp); S.lessons++; if (L.wrong === 0) S.perfect++;
       logDay(m.kind === 'review' ? 'r' : 'l');
@@ -793,7 +843,7 @@ function startLesson(list, meta) {
     const sub = !pass ? 'Өту үшін 80% керек, сенде ' + acc + '%. Қателік — ең жақсы ұстаз. Тағы бір рет көрейік!'
       : m.kind === 'exam' ? 'Сертификатың дайын!' : lvEnd ? 'Енді емтихан тапсырып, сертификат алуға болады.' : unitEnd ? '🎯 Енді сен: ' + u.can.toLowerCase() + '.' : '';
     $('#lP').style.width = '100%';
-    $('#lB').innerHTML = '<div class="res">' + mascot() + '<h2>' + esc(title) + '</h2>' + (sub ? '<p class="muted" style="margin:0">' + esc(sub) + '</p>' : '') +
+    $('#lB').innerHTML = '<div class="res">' + mascot('mascot', !pass ? 'sad' : (m.kind === 'exam' || unitEnd) ? 'trophy' : 'party') + '<h2>' + esc(title) + '</h2>' + (sub ? '<p class="muted" style="margin:0">' + esc(sub) + '</p>' : '') +
       '<div class="stats"><div class="stat"><small>XP</small><b>+' + xp + '</b></div><div class="stat"><small>Дәлдік</small><b>' + acc + '%</b></div><div class="stat"><small>Уақыт</small><b>' + Math.floor(sec / 60) + ':' + pad(sec % 60) + '</b></div></div></div>';
     $('#lF').className = 'ovFoot';
     const nextK = u && pass && m.step !== undefined && m.step + 1 < STEPS ? m.step + 1 : -1;
@@ -827,7 +877,7 @@ function lev(a, b) {
 /* ═════════════ Деңгей емтиханы және сертификат ═════════════ */
 function openExam(lv) {
   const L = LEVELS.find(x => x.id === lv), ex = S.exam[lv];
-  openOv('<div class="ovTop"><button class="x" id="eX" aria-label="Жабу">✕</button></div><div class="ovBody"><div class="intro">' + mascot() + '<h2>' + lv + ' · ' + esc(L.name) + ' емтиханы</h2><p class="muted">Деңгейдің 10 бөлімінен 20 сұрақ. 80% жинасаң — атыңа жазылған сертификат аласың.</p>' + (ex ? '<p><b>Сенің ең жақсы нәтижең: ' + ex + '%</b></p>' : '') + '</div></div>' +
+  openOv('<div class="ovTop"><button class="x" id="eX" aria-label="Жабу">✕</button></div><div class="ovBody"><div class="intro">' + mascot('mascot', 'trophy') + '<h2>' + lv + ' · ' + esc(L.name) + ' емтиханы</h2><p class="muted">Деңгейдің ' + lvUnits(lv).length + ' бөлімінен ' + Math.min(24, lvUnits(lv).length * 2) + ' сұрақ. 80% жинасаң — атыңа жазылған сертификат аласың.</p>' + (ex ? '<p><b>Сенің ең жақсы нәтижең: ' + ex + '%</b></p>' : '') + '</div></div>' +
     '<div class="ovFoot">' + (ex ? '<button class="btn b-ghost wide" id="eCert" style="margin-bottom:10px">📜 Сертификатты көру</button>' : '') + '<button class="btn b-sky wide" id="eGo">Емтиханды бастау</button></div>');
   $('#eX').onclick = closeOv;
   $('#eGo').onclick = () => startLesson(levelExam(lv), { kind: 'exam', lv });
@@ -837,7 +887,7 @@ function showCert(lv) {
   const L = LEVELS.find(x => x.id === lv), d = new Date();
   const name = nm() || 'Тілмаш оқушысы';
   openOv('<div class="ovTop"><button class="x" id="cX" aria-label="Жабу">✕</button></div><div class="ovBody"><div class="cert">' + orn('c1') + orn('c2') +
-    '<small class="cTop">СЕРТИФИКАТ</small>' + mascot('mascot sm') + '<h2>' + esc(name) + '</h2><p>ағылшын тілінің</p><div class="cLv">' + lv + ' · ' + esc(L.name) + '</div><p>деңгейін сәтті аяқтады</p>' +
+    '<small class="cTop">СЕРТИФИКАТ</small>' + mascot('mascot cM', 'trophy') + '<h2>' + esc(name) + '</h2><p>ағылшын тілінің</p><div class="cLv">' + lv + ' · ' + esc(L.name) + '</div><p>деңгейін сәтті аяқтады</p>' +
     '<p class="cCan">' + esc(L.can) + '</p><div class="cFoot"><span>Нәтиже: <b>' + (S.exam[lv] || 0) + '%</b></span><span>' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear() + '</span></div><small class="muted">Тілмаш · Ұстаз Барыс 🐆</small></div>' +
     '<p class="muted small center">Скриншот жасап, жақындарыңмен бөліс!</p></div><div class="ovFoot"><button class="btn b-sky wide" id="cOk">Керемет!</button></div>');
   $('#cX').onclick = closeOv; $('#cOk').onclick = closeOv;
@@ -910,7 +960,7 @@ function greet(mode) {
 function tKey() { return T.mode === 'roleplay' ? 'roleplay:' + T.scen : T.mode; }
 function tMsgs() { const k = tKey(); if (!T.msgs[k]) T.msgs[k] = [{ role: 'ai', text: greet(T.mode), local: true }]; return T.msgs[k]; }
 function renderTeacher() {
-  let h = '<div class="hello">' + mascot() + '<div class="grow"><h2 style="margin:0">Ұстаз Барыс</h2><p class="muted small" style="margin:2px 0 0">Жеке ИИ-мұғалім: сөйлесу, рөлдік ойын, түсіндіру. Жеке мәлімет жазба 🔒</p></div></div>';
+  let h = '<div class="hello">' + mascot('mascot', 'read') + '<div class="grow"><h2 style="margin:0">Ұстаз Барыс</h2><p class="muted small" style="margin:2px 0 0">Жеке ИИ-мұғалім: сөйлесу, рөлдік ойын, түсіндіру. Жеке мәлімет жазба 🔒</p></div></div>';
   h += '<div class="chips scroll" style="margin-bottom:10px">' + MODES.map(([k, n]) => '<button class="chip" data-m="' + k + '" aria-pressed="' + (T.mode === k) + '">' + n + '</button>').join('') + '</div>';
   if (T.mode === 'roleplay') h += '<div class="chips scroll" style="margin-bottom:10px">' + SCEN.map(([n], i) => '<button class="chip" data-sc="' + i + '" aria-pressed="' + (T.scen === i) + '">' + esc(n) + '</button>').join('') + '</div>';
   h += '<div class="chat" id="chat"></div><div class="hints" id="hints">' + (HINTS[T.mode] || []).map(x => '<button class="chip sm" data-h="' + esc(x) + '">' + esc(x) + '</button>').join('') + '</div><form class="compose" id="cf"><textarea class="inp grow" id="ci" rows="1" placeholder="' + (T.mode === 'grammar' ? 'Сұрағыңды жаз…' : 'Ағылшынша жаз…') + '" aria-label="Хабарлама"></textarea>' +
@@ -953,7 +1003,23 @@ function drawChat(typing) {
 /* ═════════════ Сөздік және ережелер ═════════════ */
 let WQ = '', WSEG = 'words';
 function renderWords() {
-  let h = '<div class="seg"><button data-seg="words" aria-pressed="' + (WSEG === 'words') + '">📚 Сөздер</button><button data-seg="rules" aria-pressed="' + (WSEG === 'rules') + '">📖 Ережелер</button></div>';
+  let h = '<div class="seg"><button data-seg="words" aria-pressed="' + (WSEG === 'words') + '">📚 Сөздер</button><button data-seg="packs" aria-pressed="' + (WSEG === 'packs') + '">📦 Пакеттер</button><button data-seg="rules" aria-pressed="' + (WSEG === 'rules') + '">📖 Ережелер</button></div>';
+  if (WSEG === 'packs') {
+    const mine = level();
+    h += '<p class="muted small" style="margin:0 0 10px">Тақырып бойынша ' + PK.reduce((a, p) => a + p.words.length, 0) + ' сөз. Әр сабақта 8 жаңа сөз үйренесің, сосын олар қайталауға түседі.</p>';
+    ['A1', 'A2', 'B1'].forEach(lv => {
+      const ps = PK.filter(p => p.lv === lv); if (!ps.length) return;
+      h += '<h3 class="rlH">' + lv + (lv === mine || (mine === 'A0' && lv === 'A1') || (mine === 'A2+' && lv === 'A2') ? ' · <span class="tagS">сенің деңгейің</span>' : '') + '</h3>';
+      ps.forEach(p => {
+        const n = p.words.filter(w => S.srs[w.en]).length, tot = p.words.length, pc = Math.round(n / tot * 100);
+        h += '<div class="card row pack"><span class="emo" style="font-size:34px">' + p.i + '</span><div class="grow"><b>' + esc(p.t) + '</b><div class="bar2" style="margin:6px 0 4px"><i style="width:' + pc + '%"></i></div><small class="muted">' + n + ' / ' + tot + ' сөз</small></div><button class="btn ' + (n >= tot ? 'b-ghost' : 'b-sky') + '" data-pk="' + p.id + '"' + (n >= tot ? ' disabled' : '') + '>' + (n >= tot ? '✓' : n ? 'Жалғастыру' : 'Бастау') + '</button></div>';
+      });
+    });
+    $('#tab-words').innerHTML = h;
+    $$('#tab-words [data-seg]').forEach(b => b.onclick = () => { WSEG = b.dataset.seg; renderWords(); });
+    $$('#tab-words [data-pk]').forEach(b => b.onclick = () => { const p = PK.find(x => x.id === b.dataset.pk); const l = packLesson(p); startLesson(l, { kind: 'pack', pack: p.id, words: l.filter(x => x.t === 'card').map(x => x.w.en) }); });
+    return;
+  }
   if (WSEG === 'rules') {
     h += '<p class="muted small" style="margin:0 0 10px">Барлық ереже бір жерде. Ашылған бөлімдердің ережесін кез келген уақытта оқи аласың.</p>';
     LEVELS.forEach(L => {
@@ -1002,7 +1068,7 @@ function speedGame() {
     left--; $('#gT').style.width = Math.max(0, left / 60 * 100) + '%';
     if (left <= 0) {
       clearInterval(timer); const rec = score > S.game; S.game = Math.max(S.game, score); if (score) { addXP(Math.min(score, 30)); logDay('r'); } save(); checkBadges();
-      $('#gB').innerHTML = '<div class="res">' + mascot() + '<h2>' + (rec ? 'Жаңа рекорд! 🏆' : 'Уақыт бітті!') + '</h2><p class="muted">Дұрыс жауап: ' + score + ' · +' + Math.min(score, 30) + ' XP</p><button class="btn b-sky wide" id="gEnd">Жабу</button></div>';
+      $('#gB').innerHTML = '<div class="res">' + mascot('mascot', rec ? 'trophy' : 'party') + '<h2>' + (rec ? 'Жаңа рекорд! 🏆' : 'Уақыт бітті!') + '</h2><p class="muted">Дұрыс жауап: ' + score + ' · +' + Math.min(score, 30) + ' XP</p><button class="btn b-sky wide" id="gEnd">Жабу</button></div>';
       $('#gEnd').onclick = closeOv; if (rec) confetti();
     }
   }, 1000);
@@ -1013,7 +1079,7 @@ function speedGame() {
 const GOALS = [[10, '5 мин', 'Жеңіл'], [20, '10 мин', 'Қалыпты'], [30, '15 мин', 'Байыпты'], [50, '25 мин', 'Қарқынды']];
 const REMIND = [[8, '08:00'], [13, '13:00'], [19, '19:00'], [21, '21:00'], [-1, 'Өшіру']];
 function renderMe() {
-  const lv = level(), cur = ORDER.indexOf(lv) > 2 ? 'A2' : lv, fd = finishDate(cur);
+  const lv = level(), cur = lv === 'A2+' ? 'A2' : lv, fd = finishDate(cur);
   const n = nm();
   let h = '<div class="hello">' + mascot() + '<div class="grow"><h2 style="margin:0">' + esc(n || 'Профиль') + '</h2><p class="muted small" style="margin:2px 0 0">Деңгейің: <b>' + lv + '</b> · ' + (S.placed ? 'тест арқылы анықталған' : 'тест тапсырылмаған') + '</p><button class="linkBtn" id="editName" style="padding:0">Атымды өзгерту</button></div></div>';
   h += '<div class="stats" style="margin-bottom:12px"><div class="stat"><small>Серия</small><b>🔥 ' + S.streak + '</b></div><div class="stat"><small>Жалпы XP</small><b>' + S.xp + '</b></div><div class="stat"><small>Сөздер</small><b>' + learned().length + '</b></div></div>';
@@ -1027,7 +1093,7 @@ function renderMe() {
     ['👂', 'Тыңдау және түсіну', U.filter(u => uDone(u.id) >= 4).length / U.length],
     ['🎤', 'Сөйлеу және жазу', U.filter(u => uDone(u.id) >= 5).length / U.length]
   ];
-  h += '<div class="card"><h3>Дағдыларым</h3>' + sk.map(([e, t, v]) => { const p = Math.round(v * 100); return '<div class="skRow"><span>' + e + '</span><div class="grow"><div class="row" style="justify-content:space-between"><b class="small">' + t + '</b><span class="muted small">' + p + '%</span></div><div class="bar2"><i style="width:' + p + '%"></i></div></div></div>'; }).join('') + '<p class="muted small" style="margin:8px 0 0">Бүкіл A0–A2 курсы бойынша. Сөйлеу жаттығулары: ' + S.sk.speak + ', тыңдау: ' + S.sk.listen + '.</p></div>';
+  h += '<div class="card"><h3>Дағдыларым</h3>' + sk.map(([e, t, v]) => { const p = Math.round(v * 100); return '<div class="skRow"><span>' + e + '</span><div class="grow"><div class="row" style="justify-content:space-between"><b class="small">' + t + '</b><span class="muted small">' + p + '%</span></div><div class="bar2"><i style="width:' + p + '%"></i></div></div></div>'; }).join('') + '<p class="muted small" style="margin:8px 0 0">Бүкіл курс бойынша (A0–B1). Сөйлеу жаттығулары: ' + S.sk.speak + ', тыңдау: ' + S.sk.listen + '.</p></div>';
 
   const doneU = U.filter(u => uDone(u.id) >= STEPS), nextU = U.filter(u => uDone(u.id) < STEPS).slice(0, 2);
   h += '<div class="card"><h3>🎯 Мен не істей аламын</h3>' + (doneU.length ? '' : '<p class="muted small" style="margin:0 0 6px">Бірінші бөлімді аяқтағанда мұнда жетістіктерің жазылады.</p>') +
@@ -1076,13 +1142,13 @@ function askName(edit) {
   $('#nGo').onclick = go;
 }
 function askWhy() {
-  openOv('<div class="ovBody"><div class="intro">' + mascot() + '<h2>' + esc(withName('{n}, ағылшын тілі саған не үшін керек?')) + '</h2><p class="muted">Мақсатыңа қарай сені қолдап отырамын.</p></div><div class="opts">' +
+  openOv('<div class="ovBody"><div class="intro">' + mascot('mascot', 'think') + '<h2>' + esc(withName('{n}, ағылшын тілі саған не үшін керек?')) + '</h2><p class="muted">Мақсатыңа қарай сені қолдап отырамын.</p></div><div class="opts">' +
     WHY.map(([k, e, t]) => '<button class="opt" data-w="' + k + '"><span class="emo" style="font-size:24px;display:inline;margin-right:8px">' + e + '</span>' + esc(t) + '</button>').join('') + '</div></div>');
   $$('#ov [data-w]').forEach(b => b.onclick = () => { S.why = b.dataset.w; tap(); save(); askGoal(); });
 }
 function askGoal() {
   openOv('<div class="ovBody"><div class="intro">' + mascot() + '<h2>Күніне қанша уақыт бөлесің?</h2><p class="muted">Ең бастысы — күн сайын оқу. Аз болса да, тұрақты болсын.</p></div><div class="opts">' +
-    GOALS.map(([g, t, n]) => '<button class="opt" data-g="' + g + '"><b>' + t + '</b> · ' + n + '<br><small class="muted">Бір деңгей ≈ ' + Math.max(1, Math.round(10 * STEPS / Math.max(1, g / 12) / 7)) + ' апта</small></button>').join('') + '</div></div>');
+    GOALS.map(([g, t, n]) => '<button class="opt" data-g="' + g + '"><b>' + t + '</b> · ' + n + '<br><small class="muted">Бір деңгей ≈ ' + Math.max(1, Math.round(U.length / LEVELS.length * STEPS / Math.max(1, g / 12) / 7)) + ' апта</small></button>').join('') + '</div></div>');
   $$('#ov [data-g]').forEach(b => b.onclick = () => {
     S.goal = +b.dataset.g; S.onboarded = true; tap(); save();
     if (!S.placedOnce) placement(); else { closeOv(); toast(withName('Керемет, {n}! Бірге алға 🐆')); }
@@ -1090,14 +1156,14 @@ function askGoal() {
 }
 function onboarding() {
   openOv('<div class="ovBody"><div class="intro">' + mascot() + '<h2>Сәлем! Мен — Барыс 🐆</h2><p class="muted">Ағылшын тілін нөлден, қазақ тілінде үйретемін. Күніне 10 минут — және бір айдан кейін алғашқы деңгейді бітіресің.</p>' +
-    '<ul class="feat left"><li>30 бөлім: видеосабақ, жаттығу, диалог, сөйлеу</li><li>Ережелердің бәрі қазақша, ашық</li><li>Жеке ИИ-мұғалім</li><li>Жарнамасыз, тегін</li></ul></div></div>' +
+    '<ul class="feat left"><li>54 бөлім, A0-ден B1-ге дейін: видеосабақ, жаттығу, диалог, сөйлеу</li><li>Ережелердің бәрі қазақша, ашық</li><li>Жеке ИИ-мұғалім</li><li>Жарнамасыз, тегін</li></ul></div></div>' +
     '<div class="ovFoot"><button class="btn b-sky wide" id="oGo">Бастайық!</button></div>');
   $('#oGo').onclick = () => askName(false);
 }
 
 /* ═════════════ Деңгей анықтау ═════════════ */
 function placement(again) {
-  openOv('<div class="ovBody"><div class="intro">' + mascot() + '<h2>' + esc(again ? 'Деңгейді қайта анықтайық' : withName('{n}, енді деңгейіңді анықтайық')) + '</h2><p class="muted">15 сұрақ, 3 минут. Білмесең — «Білмеймін» деп бас, ұят емес! Білетін деңгейлерің бірден ашылады.</p></div></div>' +
+  openOv('<div class="ovBody"><div class="intro">' + mascot('mascot', 'think') + '<h2>' + esc(again ? 'Деңгейді қайта анықтайық' : withName('{n}, енді деңгейіңді анықтайық')) + '</h2><p class="muted">15 сұрақ, 3 минут. Білмесең — «Білмеймін» деп бас, ұят емес! Білетін деңгейлерің бірден ашылады.</p></div></div>' +
     '<div class="ovFoot"><button class="btn b-sky wide" id="pStart" style="margin-bottom:10px">Деңгейімді анықтау</button><button class="btn b-ghost wide" id="pZero">Нөлден бастау (A0)</button></div>');
   $('#pStart').onclick = runTest;
   $('#pZero').onclick = () => { if (!again) { S.placed = false; S.placeLv = 'A0'; } S.placedOnce = true; save(); closeOv(); if (!again) toast(withName('Бірінші бөлімнен бастайық, {n}! 🐆')); };
@@ -1127,12 +1193,12 @@ function runTest() {
   function done() {
     const lv = passed === 0 ? 'A0' : passed === 1 ? 'A1' : passed === 2 ? 'A2' : passed === 3 ? 'A2+' : 'B1';
     S.placed = true; S.placeLv = lv; S.placedOnce = true;
-    const skip = passed >= 3 ? ['A0', 'A1'] : ['A0', 'A1', 'A2'].slice(0, passed);
+    const skip = passed >= 4 ? ['A0', 'A1', 'A2'] : passed >= 3 ? ['A0', 'A1'] : ['A0', 'A1', 'A2'].slice(0, passed);
     U.forEach(u => { if (skip.includes(u.lv)) { S.done[u.id] = STEPS; learnWords(u, 2); } });
     checkBadges(true); save(); report();
-    const msg = { A0: 'Нөлден бастаймыз — бұл ең дұрыс жол. Әр қадамды бірге өтеміз!', A1: 'Негізгі сөздерді білесің. A1 деңгейінен бастаймыз, A0 сабақтары ашық тұр.', A2: 'Жақсы негіз бар! A2 деңгейінен бастаймыз.', 'A2+': 'A2 деңгейін жақсы білесің. A2 сабақтарымен бекітіп, Ұстазбен B1 жаттығуын жаса.', B1: 'Керемет, сенде B1 деңгейі! A2 бөлімдерін тез қайталап, Ұстазбен сөйлесуге көбірек уақыт бөл.' }[lv];
+    const msg = { A0: 'Нөлден бастаймыз — бұл ең дұрыс жол. Әр қадамды бірге өтеміз!', A1: 'Негізгі сөздерді білесің. A1 деңгейінен бастаймыз, A0 сабақтары ашық тұр.', A2: 'Жақсы негіз бар! A2 деңгейінен бастаймыз.', 'A2+': 'A2 деңгейін жақсы білесің. A2 сабақтарымен бекітіп, B1-ге көшеміз.', B1: 'Керемет, сенде B1 деңгейі бар! B1 бөлімдерінен бастаймыз, A0–A2 сабақтары ашық тұр.' }[lv];
     $('#pP').style.width = '100%';
-    $('#pB').innerHTML = '<div class="res">' + mascot() + '<p class="muted" style="margin:0">Сенің деңгейің</p><div class="big" style="font-size:64px;color:var(--sky)">' + lv + '</div><p>' + esc(msg) + '</p>' +
+    $('#pB').innerHTML = '<div class="res">' + mascot('mascot', 'party') + '<p class="muted" style="margin:0">Сенің деңгейің</p><div class="big" style="font-size:64px;color:var(--sky)">' + lv + '</div><p>' + esc(msg) + '</p>' +
       '<div class="card" style="width:100%;text-align:left">' + ['A0', 'A1', 'A2', 'B1'].map(l => '<div class="row" style="margin:6px 0"><b style="width:34px">' + l + '</b><div class="bar2 grow"><i style="width:' + (score[l] !== undefined ? Math.round(score[l] / (l === 'B1' ? 3 : 4) * 100) : 0) + '%"></i></div></div>').join('') + '</div></div>';
     $('#pF').innerHTML = '<button class="btn b-sky wide" id="pGo">Оқуды бастау</button>';
     $('#pGo').onclick = closeOv; confetti(); haptic('success');
@@ -1147,7 +1213,7 @@ function boot() {
   renderAll();
   if (!S.onboarded && !S.placedOnce) setTimeout(onboarding, 300);
   else if (!S.name) setTimeout(() => askName(false), 300);
-  else if (S.news < 2 && S.lessons > 0) { S.news = 2; setTimeout(() => toast('🎉 Жаңа нұсқа: 16 жаңа бөлім, диалогтар, сөйлеу жаттығуы, сертификат!'), 700); }
+  else if ((S.news || 0) < 3 && S.lessons > 0) { S.news = 3; setTimeout(() => toast('🎉 24 жаңа бөлім қосылды: жаңа грамматика және толық B1 деңгейі!'), 700); }
   else if (firstToday && S.name) setTimeout(() => toast(hello()), 600);
   S.lastOpen = dayKey(); save();
 }
