@@ -4,6 +4,7 @@ const TGW = window.Telegram && window.Telegram.WebApp;
 const tg = TGW && TGW.initData ? TGW : null;
 const tgUser = tg && tg.initDataUnsafe && tg.initDataUnsafe.user || null;
 const CFG = window.APP_CONFIG || {};
+const STORIES = window.STORIES || [];
 const U = window.UNITS, LEVELS = window.LEVELS, PLACE = window.PLACEMENT, QUOTES = window.QUOTES || [];
 const ORDER = ['A0', 'A1', 'A2', 'A2+', 'B1'];
 const STEPS = 6;
@@ -53,17 +54,41 @@ function expand(s) {
 let toastT;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 
+/* ═════════════ Дыбыс эффектілері (файлсыз, WebAudio) ═════════════ */
+let AC = null;
+function note(f, t, d, type = 'sine', v = 0.14) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f, t);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + d + 0.03);
+}
+function sfx(kind) {
+  if (S.sfx === false) return;
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume();
+    const t = AC.currentTime + 0.01;
+    if (kind === 'ok') { note(784, t, 0.12, 'triangle', 0.16); note(1175, t + 0.1, 0.22, 'triangle', 0.16); }
+    else if (kind === 'bad') { note(233, t, 0.16, 'sawtooth', 0.05); note(185, t + 0.13, 0.26, 'sawtooth', 0.05); }
+    else if (kind === 'tap') note(660, t, 0.05, 'sine', 0.05);
+    else if (kind === 'combo') [659, 784, 988, 1319].forEach((f, i) => note(f, t + i * 0.07, 0.14, 'triangle', 0.13));
+    else if (kind === 'win') { [523, 659, 784, 1047].forEach((f, i) => note(f, t + i * 0.13, 0.24, 'triangle', 0.15)); note(1319, t + 0.55, 0.6, 'triangle', 0.12); note(784, t + 0.55, 0.6, 'sine', 0.08); }
+    else if (kind === 'fail') [392, 330, 262].forEach((f, i) => note(f, t + i * 0.17, 0.28, 'triangle', 0.1));
+    else if (kind === 'coin') { note(988, t, 0.08, 'square', 0.06); note(1319, t + 0.08, 0.3, 'square', 0.06); }
+  } catch (e) {}
+}
+
 /* ═════════════ Сақтау ═════════════ */
 const fresh = () => ({ v: 2, name: '', why: '', placed: false, placeLv: 'A0', done: {}, xp: 0, daily: {}, goal: 20, streak: 0, best: 0, last: '', freeze: 1, freezeWeek: '',
   srs: {}, mistakes: [], badges: {}, lessons: 0, perfect: 0, game: 0, chats: 0, ts: 0, placedOnce: false, onboarded: false,
-  sk: { listen: 0, speak: 0, read: 0, write: 0 }, exam: {}, log: {}, lastOpen: '', remind: 19, news: 0 });
+  sk: { listen: 0, speak: 0, read: 0, write: 0 }, exam: {}, log: {}, lastOpen: '', remind: 19, news: 0, sfx: true, q: null, stories: {}, lg: true });
 let S = fresh();
 try { const raw = localStorage.getItem(KEY); if (raw) S = Object.assign(fresh(), JSON.parse(raw)); } catch (e) {}
 
 /* Ескі нұсқадағы прогресті жаңа құрылымға көшіру: ешкімнің прогресі жоғалмайды */
 function migrate(st) {
   st.sk = Object.assign({ listen: 0, speak: 0, read: 0, write: 0 }, st.sk || {});
-  st.exam = st.exam || {}; st.log = st.log || {};
+  st.exam = st.exam || {}; st.log = st.log || {}; st.stories = st.stories || {}; if (st.lg === undefined) st.lg = true;
   if ((st.v || 1) >= 3) return st;
   if ((st.v || 1) < 2) migrate2(st);
   autoDone(st, NEW3);
@@ -194,10 +219,63 @@ function checkStreak() {
 function addXP(n) {
   const t = dayKey();
   S.xp += n; S.daily[t] = (S.daily[t] || 0) + n;
+  qAdd('xp', n);
   if (S.last !== t) { S.streak = S.last === addDays(-1) ? S.streak + 1 : 1; S.last = t; }
   S.best = Math.max(S.best, S.streak);
   const keys = Object.keys(S.daily).sort(); while (keys.length > 35) delete S.daily[keys.shift()];
 }
+/* ═════════════ Күнделікті тапсырмалар ═════════════ */
+const QUESTS = [
+  ['xp', '⚡', n => n + ' XP жина', [20, 30, 40]],
+  ['l', '📘', n => n + ' қадам өт', [1, 2, 3]],
+  ['combo', '🔥', n => 'Қатарынан ' + n + ' дұрыс жауап', [5, 8, 10]],
+  ['rw', '🔁', n => n + ' сөз қайтала', [5, 10]],
+  ['say', '🎤', n => n + ' сөйлемді дауыстап айт', [3, 5]],
+  ['pk', '📦', n => 'Сөз пакетінен ' + n + ' сабақ', [1]],
+  ['perf', '💯', () => 'Қатесіз сабақ өт', [1]],
+  ['c', '🧑‍🏫', n => 'Ұстазға ' + n + ' хабарлама жаз', [3]],
+  ['call', '📞', () => 'Барысқа қоңырау шал', [1]]
+];
+function todayQuests() {
+  const d = dayKey();
+  if (!S.q || S.q.day !== d) {
+    let seed = d.split('-').reduce((a, x) => a * 31 + +x, 7);
+    const rnd = () => (seed = (seed * 9301 + 49297) % 233280) / 233280;
+    const pool = QUESTS.slice(1).filter(q => API || (q[0] !== 'c' && q[0] !== 'call'));
+    const picks = [QUESTS[0]];
+    while (picks.length < 3) { const q = pool[Math.floor(rnd() * pool.length)]; if (!picks.includes(q)) picks.push(q); }
+    S.q = { day: d, list: picks.map(q => ({ k: q[0], n: q[3][Math.floor(rnd() * q[3].length)], v: 0, done: false })), chest: false };
+  }
+  return S.q;
+}
+let qBusy = false;
+function qAdd(k, n = 1, max) {
+  if (qBusy) return;
+  const Q = todayQuests();
+  Q.list.forEach(it => {
+    if (it.k !== k || it.done) return;
+    it.v = max ? Math.max(it.v, n) : it.v + n;
+    if (it.v >= it.n) {
+      it.done = true; it.v = it.n; qBusy = true; addXP(10); qBusy = false;
+      const q = QUESTS.find(x => x[0] === k);
+      setTimeout(() => { toast('🎯 Тапсырма орындалды: ' + q[2](it.n) + ' · +10 XP'); sfx('coin'); }, 1600);
+    }
+  });
+}
+function openChest() {
+  const Q = todayQuests(); if (Q.chest || !Q.list.every(x => x.done)) return;
+  Q.chest = true; qBusy = true; addXP(20); qBusy = false; save(); sfx('win'); confetti(); toast('🎁 Сандық ашылды: +20 XP!'); renderAll();
+}
+
+/* ═════════════ Тілмаш балы (1–160) ═════════════ */
+function score() {
+  const steps = U.reduce((a, u) => a + uDone(u.id), 0) / (U.length * STEPS);
+  const words = Math.min(1, learned().length / allWords().length);
+  const ex = Object.keys(S.exam).length / LEVELS.length;
+  return Math.max(1, Math.round(1 + 159 * (steps * 0.72 + words * 0.2 + ex * 0.08)));
+}
+const scoreLv = sc => sc < 25 ? 'A0' : sc < 55 ? 'A1' : sc < 95 ? 'A2' : sc < 140 ? 'B1' : 'B1+';
+
 function logDay(k) {
   const t = dayKey(); S.log[t] = S.log[t] || {}; S.log[t][k] = (S.log[t][k] || 0) + 1;
   const keys = Object.keys(S.log).sort(); while (keys.length > 10) delete S.log[keys.shift()];
@@ -269,6 +347,8 @@ const BADGES = [
   ['B1', '👑', 'B1 аяқталды', () => lvDone('B1')],
   ['cert', '📜', 'Алғашқы сертификат', () => Object.keys(S.exam).length >= 1],
   ['chat', '🧑‍🏫', 'Ұстазбен сөйлесу', () => S.chats >= 1],
+  ['st5', '📖', '5 әңгіме', () => Object.keys(S.stories || {}).length >= 5],
+  ['st20', '🎧', 'Барлық әңгіме', () => STORIES.length > 0 && Object.keys(S.stories || {}).length >= STORIES.length],
   ['xp500', '✨', '500 XP', () => S.xp >= 500],
   ['xp2000', '💎', '2000 XP', () => S.xp >= 2000],
   ['fix', '🛠️', 'Қателерді жөндеу', () => (S.badges.fix || false)]
@@ -308,7 +388,8 @@ function post(path, body) {
 function report() {
   try {
     const i = curUnit();
-    post('/progress', { p: { nm: S.name, lv: level(), xp: S.xp, st: S.streak, ls: S.lessons, w: learned().length, u: U.filter(u => uDone(u.id) >= STEPS).length, cur: i < 0 ? 'Курс бітті' : U[i].title } });
+    const wkS = weekKey(), wx = Object.keys(S.daily).filter(k => k >= wkS).reduce((a, k) => a + S.daily[k], 0);
+    post('/progress', { p: { wx, wk: wkS, lg: S.lg !== false, nm: S.name, lv: level(), xp: S.xp, st: S.streak, ls: S.lessons, w: learned().length, u: U.filter(u => uDone(u.id) >= STEPS).length, cur: i < 0 ? 'Курс бітті' : U[i].title } });
   } catch (e) {}
 }
 
@@ -322,8 +403,8 @@ $('#lvPill').onclick = () => { TAB = 'me'; renderAll(); };
 function renderAll() {
   $('#streak').textContent = S.streak; $('#xp').textContent = S.xp; $('#lvPill').textContent = level();
   $$('#tabs button').forEach(b => { if (b.dataset.t === TAB) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  ['path', 'words', 'teacher', 'me'].forEach(t => $('#tab-' + t).hidden = t !== TAB);
-  ({ path: renderPath, words: renderWords, teacher: renderTeacher, me: renderMe })[TAB]();
+  ['path', 'words', 'stories', 'teacher', 'me'].forEach(t => $('#tab-' + t).hidden = t !== TAB);
+  ({ path: renderPath, words: renderWords, stories: renderStories, teacher: renderTeacher, me: renderMe })[TAB]();
 }
 
 /* ═════════════ Басты бет және жол ═════════════ */
@@ -348,14 +429,11 @@ function renderPath() {
     h += '<div class="card center"><h3>Курс аяқталды! 🏆</h3><p class="muted small" style="margin:0">Сөздерді қайталап, Ұстазбен сөйлесуді жалғастыр. Жаңа деңгейлер жақында қосылады.</p></div>';
   }
 
-  const plan = [
-    ['l', '📘', 'Бір жаңа қадам өту', (lg.l || 0) >= 1, 'contBtn'],
-    ['r', '🔁', due ? 'Сөздерді қайталау (' + due + ')' : 'Қайталайтын сөз жоқ', (lg.r || 0) >= 1 || !due, 'planR'],
-    ['c', '🧑‍🏫', 'Ұстазбен сөйлесу', (lg.c || 0) >= 1, 'planC']
-  ];
+  const Q = todayQuests(), allQ = Q.list.every(x => x.done);
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
-  h += '<div class="card plan"><div class="row" style="align-items:flex-start"><div class="ring" style="--p:' + pct + '%"><b>' + t + '</b><small>/' + S.goal + ' XP</small></div><div class="grow"><h3>Бүгінгі жоспар</h3>' +
-    plan.map(([k, e, n, ok, id]) => '<button class="pl ' + (ok ? 'ok' : '') + '" data-plan="' + id + '"><span class="ck">' + (ok ? '✓' : e) + '</span>' + esc(n) + '</button>').join('') + '</div></div>' +
+  h += '<div class="card plan"><div class="row" style="align-items:flex-start"><div class="ring" style="--p:' + pct + '%"><b>' + t + '</b><small>/' + S.goal + ' XP</small></div><div class="grow"><h3>🎯 Бүгінгі тапсырмалар</h3>' +
+    Q.list.map(it => { const q = QUESTS.find(x => x[0] === it.k); return '<button class="qst ' + (it.done ? 'ok' : '') + '" data-q="' + it.k + '"><span class="ck">' + (it.done ? '✓' : q[1]) + '</span><span class="grow"><span class="qt">' + esc(q[2](it.n)) + '</span><span class="qb"><i style="width:' + Math.round(it.v / it.n * 100) + '%"></i></span></span><small>' + it.v + '/' + it.n + '</small></button>'; }).join('') +
+    '<button class="chest ' + (Q.chest ? 'open' : allQ ? 'ready' : '') + '" id="chest"' + (Q.chest || !allQ ? ' disabled' : '') + '>' + (Q.chest ? '🎉 Бүгінгі сандық ашылды' : allQ ? '🎁 Сандықты аш: +20 XP' : '🎁 Үш тапсырма — бір сандық') + '</button></div></div>' +
     '<div class="wk">' + week.map((d, i) => { const v = S.daily[dayKey(d)] || 0; return '<div class="' + (v ? 'on' : '') + (i === 6 ? ' td' : '') + '"><i>' + (v ? '🔥' : '') + '</i>' + WD[d.getDay()] + '</div>'; }).join('') + '</div></div>';
 
   if (q) h += '<div class="card quote">' + orn() + '<small>Күн дәйексөзі</small><b>' + esc(q[0]) + '</b><span>' + esc(q[1]) + '</span><button class="say" data-say="' + esc(q[0]) + '" aria-label="Тыңдау">🔊</button></div>';
@@ -377,12 +455,14 @@ function renderPath() {
   $('#tab-path').innerHTML = h;
 
   const cb = $('#contBtn'); if (cb) cb.onclick = () => { tap(); runStep(ci, uDone(U[ci].id)); };
-  $$('#tab-path [data-plan]').forEach(b => b.onclick = () => {
-    const id = b.dataset.plan;
-    if (id === 'contBtn' && ci >= 0) runStep(ci, uDone(U[ci].id));
-    else if (id === 'planR') { if (due) startLesson(reviewLesson(), { kind: 'review' }); else { TAB = 'words'; renderAll(); } }
-    else if (id === 'planC') { TAB = 'teacher'; renderAll(); window.scrollTo(0, 0); }
+  $$('#tab-path [data-q]').forEach(b => b.onclick = () => {
+    const k = b.dataset.q;
+    if (k === 'rw') { if (due) startLesson(reviewLesson(), { kind: 'review' }); else { TAB = 'words'; renderAll(); } }
+    else if (k === 'c' || k === 'call') { TAB = 'teacher'; if (k === 'call') T.mode = 'call'; renderAll(); window.scrollTo(0, 0); }
+    else if (k === 'pk') { TAB = 'words'; WSEG = 'packs'; renderAll(); window.scrollTo(0, 0); }
+    else if (ci >= 0) runStep(ci, uDone(U[ci].id));
   });
+  const chB = $('#chest'); if (chB) chB.onclick = openChest;
   $$('#tab-path .node[data-u]').forEach(b => b.onclick = () => {
     const i = +b.dataset.u;
     if (unitState(i) === 'locked') { toast('🔒 Алдымен алдыңғы бөлімді аяқта'); haptic('warning'); return; }
@@ -618,7 +698,7 @@ function reviewLesson() {
 /* ═════════════ Сабақ жүргізу ═════════════ */
 function startLesson(list, meta) {
   if (!list.length) { toast('Қазір қайталайтын ештеңе жоқ 👍'); return; }
-  const L = { q: list.slice(), total: list.length, done: 0, right: 0, wrong: 0, t0: Date.now(), meta, cur: null, answered: false, armed: false, rec: null };
+  const L = { q: list.slice(), total: list.length, done: 0, right: 0, wrong: 0, combo: 0, best: 0, t0: Date.now(), meta, cur: null, answered: false, armed: false, rec: null };
   const retry = meta.kind !== 'test' && meta.kind !== 'exam';
   openOv('<div class="ovTop"><button class="x" id="lX" aria-label="Шығу">✕</button><div class="prog"><i id="lP" style="width:0"></i></div></div><div class="ovBody" id="lB"></div><div class="ovFoot" id="lF"></div>', () => { try { L.rec && L.rec.abort(); } catch (e) {} });
   $('#lX').onclick = () => { if (L.armed || L.done === 0) closeOv(); else { L.armed = true; toast('Шығу үшін тағы бір рет бас (бұл сабақтың прогресі сақталмайды)'); setTimeout(() => L.armed = false, 2500); } };
@@ -634,11 +714,22 @@ function startLesson(list, meta) {
   function foot(state, title, sub, extra) {
     const F = $('#lF'); F.className = 'ovFoot ' + (state || '');
     if (!state) { F.innerHTML = '<button class="btn b-sky wide" id="chk" disabled>Тексеру</button>'; $('#chk').onclick = check; return; }
-    F.innerHTML = '<p class="fbT">' + title + '</p>' + (sub ? '<p class="fbS">' + sub + '</p>' : '') + (extra || '') + '<button class="btn ' + (state === 'ok' ? 'b-ok' : 'b-bad') + ' wide" id="cont">Жалғастыру</button>';
+    F.innerHTML = '<img class="fbM" src="barys-' + (state === 'ok' ? 'party' : 'sad') + '.webp" alt="">' + '<p class="fbT">' + title + '</p>' + (sub ? '<p class="fbS">' + sub + '</p>' : '') + (extra || '') + '<button class="btn ' + (state === 'ok' ? 'b-ok' : 'b-bad') + ' wide" id="cont">Жалғастыру</button>';
+    if (state === 'ok') { const P = $('#lP'); if (P) { P.classList.remove('glow'); void P.offsetWidth; P.classList.add('glow'); } }
     $('#cont').onclick = next; $('#cont').focus();
     const xb = $('#explain'); if (xb) xb.onclick = () => explainMistake(L.cur, L.answer);
   }
   function ready(v) { const c = $('#chk'); if (c) c.disabled = !v; }
+  function hit(ok) {
+    if (ok) {
+      L.combo++; L.best = Math.max(L.best, L.combo); qAdd('combo', L.combo, true);
+      if ([3, 5, 8, 10, 15, 20].includes(L.combo)) {
+        sfx('combo');
+        const c = document.createElement('div'); c.className = 'comboPop'; c.textContent = '🔥 ' + L.combo + ' қатарынан!';
+        $('#ov').appendChild(c); setTimeout(() => c.remove(), 1500);
+      } else sfx('ok');
+    } else { L.combo = 0; sfx('bad'); const B = $('#lB'); if (B) { B.classList.remove('shake'); void B.offsetWidth; B.classList.add('shake'); } }
+  }
   function renderEx(ex) {
     const B = $('#lB'); foot();
     if (ex.t === 'card') {
@@ -667,6 +758,7 @@ function startLesson(list, meta) {
         '<form id="tf"><input class="inp" id="ti" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ағылшынша…" aria-label="Жауап"></form>';
       const inp = $('#ti'); setTimeout(() => inp.focus(), 80);
       inp.oninput = () => { L.answer = inp.value; ready(inp.value.trim()); };
+      micBtn(B, alts => { inp.value = alts[0]; L.answer = inp.value; ready(true); });
       $('#tf').onsubmit = e => { e.preventDefault(); if (inp.value.trim() && !L.answered) check(); };
     } else if (ex.t === 'tiles') {
       const picked = [];
@@ -680,13 +772,20 @@ function startLesson(list, meta) {
       };
       $$('#bank .tile').forEach(t => t.onclick = () => { if (L.answered || picked.includes(+t.dataset.i)) return; picked.push(+t.dataset.i); tap(); speak(ex.bank[+t.dataset.i]); draw(); });
       draw();
+      micBtn(B, alts => {
+        const r = sayScore(ex.s[0], alts);
+        if (r.score < 0.8) { toast('Естігенім: «' + alts[0] + '». Тағы айтып көр не плиткаларды бас.'); return; }
+        picked.length = 0; const used = new Set();
+        toks(ex.s[0]).forEach(w => { const i = ex.bank.findIndex((b, j) => !used.has(j) && norm(b) === norm(w)); if (i >= 0) { used.add(i); picked.push(i); } });
+        draw(); S.sk.speak++; qAdd('say'); check();
+      });
     } else if (ex.t === 'gap') {
       const tk = toks(ex.s[0]);
       B.innerHTML = '<p class="exKind">Бос орынды толтыр</p><div class="gapS">' + tk.map((w, i) => i === ex.gi ? '<u id="gapU">&nbsp;</u>' : esc(w)).join(' ') + '</div><p class="muted" style="margin:-8px 0 18px">' + esc(ex.s[1]) + '</p>' +
         '<div class="opts g2">' + ex.opts.map((o, i) => '<button class="opt" data-i="' + i + '">' + esc(o) + '</button>').join('') + '</div>';
       bindOpts(B, i => ex.opts[i], v => { $('#gapU').textContent = v; });
     } else if (ex.t === 'quiz') {
-      B.innerHTML = '<p class="exKind">Диалог бойынша сұрақ</p><div class="prompt">' + mascot() + '<div class="bubble">' + esc(ex.q) + '</div></div>' +
+      B.innerHTML = '<p class="exKind">' + (L.meta.kind === 'story' ? 'Әңгіме бойынша сұрақ' : 'Диалог бойынша сұрақ') + '</p><div class="prompt">' + mascot() + '<div class="bubble">' + esc(ex.q) + '</div></div>' +
         '<div class="opts">' + ex.opts.map((o, i) => '<button class="opt" data-i="' + i + '">' + esc(o) + '</button>').join('') + '</div>';
       bindOpts(B, i => ex.opts[i]);
     } else if (ex.t === 'dlisten' || ex.t === 'dread') {
@@ -700,6 +799,7 @@ function startLesson(list, meta) {
       B.innerHTML = '<p class="exKind">Сөйлемді ағылшынша жаз</p><div class="prompt">' + mascot() + '<div class="bubble">' + esc(ex.s[1]) + '</div></div>' +
         '<textarea class="inp" id="wi" rows="3" autocomplete="off" autocapitalize="sentences" spellcheck="false" placeholder="Толық сөйлем жаз…" aria-label="Жауап"></textarea><p class="muted small" style="margin:8px 0 0">Кеңес: бас әріп пен нүкте маңызды емес.</p>';
       const inp = $('#wi'); setTimeout(() => inp.focus(), 80);
+      micBtn(B, alts => { inp.value = alts[0]; L.answer = inp.value; ready(true); });
       inp.oninput = () => { L.answer = inp.value; ready(inp.value.trim()); };
       inp.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (inp.value.trim() && !L.answered) check(); } };
     } else if (ex.t === 'say') {
@@ -715,10 +815,10 @@ function startLesson(list, meta) {
         if (!sel || sel.dataset.s === b.dataset.s) { $$('#mt .opt').forEach(x => x.classList.remove('sel')); sel = b; b.classList.add('sel'); tap(); return; }
         if (sel.dataset.en === b.dataset.en) {
           [sel, b].forEach(x => { x.classList.remove('sel'); x.classList.add('good'); setTimeout(() => x.classList.add('gone'), 350); });
-          got++; haptic('success'); srsGrade(b.dataset.en, true);
-          if (got === ex.ws.length) { L.answered = true; L.done++; if (miss === 0) L.right++; else L.wrong++; foot('ok', miss ? praise() : 'Керемет! 🎉', miss ? miss + ' рет қателестің, бірақ бәрін таптың.' : ''); }
+          got++; haptic('success'); sfx('tap'); srsGrade(b.dataset.en, true);
+          if (got === ex.ws.length) { L.answered = true; L.done++; if (miss === 0) { L.right++; hit(true); } else { L.wrong++; sfx('ok'); } foot('ok', miss ? praise() : 'Керемет! 🎉', miss ? miss + ' рет қателестің, бірақ бәрін таптың.' : ''); }
         } else {
-          miss++; haptic('error'); [sel, b].forEach(x => { x.classList.add('wrong'); setTimeout(() => x.classList.remove('wrong', 'sel'), 450); });
+          miss++; haptic('error'); sfx('bad'); [sel, b].forEach(x => { x.classList.add('wrong'); setTimeout(() => x.classList.remove('wrong', 'sel'), 450); });
         }
         sel = null;
       });
@@ -742,7 +842,7 @@ function startLesson(list, meta) {
     if (micOff) {
       Z.innerHTML = '<div class="selfSay">' + mascot('mascot sm') + '<p>Алдымен 🔊 тыңда, сосын сөйлемді <b>дауыстап</b> қайтала. Айтып болған соң төмендегі батырманы бас.</p></div>';
       F.innerHTML = '<button class="btn b-sky wide" id="said">✓ Айттым</button>';
-      $('#said').onclick = () => { L.answered = true; L.done++; L.right++; S.sk.speak++; haptic('success'); foot('ok', praise() + ' 🗣️', 'Дауыстап айту — сөйлеуді үйренудің ең тиімді жолы.'); };
+      $('#said').onclick = () => { L.answered = true; L.done++; L.right++; S.sk.speak++; qAdd('say'); hit(true); haptic('success'); foot('ok', praise() + ' 🗣️', 'Дауыстап айту — сөйлеуді үйренудің ең тиімді жолы.'); };
       return;
     }
     Z.innerHTML = '<div class="micWrap"><button class="mic" id="mic" aria-label="Микрофон">🎤</button><p class="muted small" id="micTxt">' + (msg || 'Басып, сөйлемді айт') + '</p></div>';
@@ -761,7 +861,7 @@ function startLesson(list, meta) {
         const r = sayScore(ex.s[0], alts); L.tries++;
         const shown = '<div class="heard">' + r.words.map(w => '<span class="' + (r.hit.has(w) ? 'hit' : 'miss') + '">' + esc(w) + '</span>').join(' ') + '</div>';
         if (r.score >= 0.7) {
-          L.answered = true; L.done++; L.right++; S.sk.speak++; haptic('success');
+          L.answered = true; L.done++; L.right++; S.sk.speak++; qAdd('say'); hit(true); haptic('success');
           foot('ok', praise() + ' 🎤', 'Айтылымың: ' + Math.round(r.score * 100) + '%', shown);
         } else if (L.tries < 3) {
           haptic('warning'); drawSayZone(ex, 'Естігенім: «' + esc(r.heard) + '». Тағы бір рет көр!');
@@ -774,6 +874,21 @@ function startLesson(list, meta) {
     };
   }
 
+  function micBtn(B, onText) {
+    if (!SRC || micOff) return;
+    const b = document.createElement('button'); b.className = 'micSm'; b.type = 'button'; b.textContent = '🎤'; b.setAttribute('aria-label', 'Дауыспен жауап беру');
+    B.appendChild(b);
+    b.onclick = () => {
+      if (L.answered) return;
+      try { speechSynthesis.cancel(); } catch (e) {}
+      b.classList.add('rec'); toast('Тыңдап тұрмын… ағылшынша айт 🎙️');
+      L.rec = recognize((err, alts) => {
+        L.rec = null; b.classList.remove('rec');
+        if (err) { if (err !== 'no-speech' && err !== 'aborted') { micOff = true; b.remove(); toast('Микрофон қолжетімсіз'); } else toast('Ештеңе естілмеді'); return; }
+        onText(alts);
+      });
+    };
+  }
   function bindOpts(B, val, onSel) {
     B.querySelectorAll('.opt').forEach(b => b.onclick = () => {
       if (L.answered) return;
@@ -804,14 +919,14 @@ function startLesson(list, meta) {
     });
     if (ex.w) srsGrade(ex.w.en, ok);
     if (ok) {
-      L.right++; haptic('success'); if (L.meta.kind === 'fix') dropMistake(ex.m);
+      L.right++; haptic('success'); hit(true); if (L.meta.kind === 'fix') dropMistake(ex.m);
       if (ex.t === 'listen' || ex.t === 'dlisten') S.sk.listen++;
       if (ex.t === 'write') S.sk.write++;
       const sub = ex.t === 'tiles' || ex.t === 'gap' ? esc(ex.s[0]) : ex.t === 'dlisten' ? esc(ex.en) : correct.startsWith('Кішкене') ? esc(correct) : '';
       foot('ok', praise() + ' ✨', sub);
-      if (ex.t === 'tiles' || ex.t === 'gap' || ex.t === 'write') speak(ex.s[0]);
+      if (ex.t === 'tiles' || ex.t === 'gap' || ex.t === 'write') setTimeout(() => speak(ex.s[0]), 380);
     } else {
-      L.wrong++; haptic('error'); addMistake(ex.m);
+      L.wrong++; haptic('error'); hit(false); addMistake(ex.m);
       if (retry) L.q.push(ex); else L.done++;
       const canExplain = ex.t !== 'quiz' && ex.t !== 'dlisten' && ex.t !== 'dread';
       const extra = (ex.t === 'dlisten' ? '<p class="fbS">🔊 ' + esc(ex.en) + '</p>' : '') + (canExplain ? '<button class="btn b-ghost wide ai" id="explain" style="margin-bottom:10px">🧑‍🏫 Неге? Ұстаз түсіндірсін</button><div id="exOut"></div>' : '');
@@ -833,6 +948,11 @@ function startLesson(list, meta) {
       if (m.kind === 'exam') S.exam[m.lv] = Math.max(S.exam[m.lv] || 0, acc);
       addXP(xp); S.lessons++; if (L.wrong === 0) S.perfect++;
       logDay(m.kind === 'review' ? 'r' : 'l');
+      if (m.unit !== undefined || m.kind === 'story') qAdd('l');
+      if (m.kind === 'story') S.stories[m.sid] = Math.max(S.stories[m.sid] || 0, acc);
+      if (m.kind === 'review') qAdd('rw', L.right);
+      if (m.kind === 'pack') qAdd('pk');
+      if (L.wrong === 0 && L.right >= 3) qAdd('perf');
       if (m.kind === 'fix') S.badges.fix = S.badges.fix || (S.mistakes.length === 0);
     }
     save(); checkBadges(); if (pass) report();
@@ -863,7 +983,7 @@ function startLesson(list, meta) {
     on('nxtU', () => runStep(nextU, uDone(U[nextU].id)));
     on('toExam', () => openExam(u.lv));
     on('cert', () => showCert(m.lv));
-    if (pass) { confetti(); haptic('success'); } else haptic('warning');
+    if (pass) { confetti(); haptic('success'); sfx('win'); } else { haptic('warning'); sfx('fail'); }
     if (pass && goalBefore < S.goal && (S.daily[dayKey()] || 0) >= S.goal) setTimeout(() => toast(withName('🎯 Күндік мақсат орындалды, {n}!')), 900);
   }
 }
@@ -948,7 +1068,7 @@ async function explainMistake(ex, ans) {
 /* ═════════════ Ұстаз (чат) ═════════════ */
 const SCEN = [['☕ Кафеде', 'ordering food in a café in Almaty'], ['✈️ Әуежайда', 'checking in at the airport'], ['🏨 Қонақүйде', 'checking in at a hotel in London'], ['🚕 Таксиде', 'talking to a taxi driver in New York'],
   ['💼 Жұмыс сұхбаты', 'a job interview'], ['👕 Дүкенде', 'buying clothes in a shop'], ['🩺 Дәрігерде', 'visiting a doctor'], ['🤝 Жаңа танысу', 'meeting a new friend from London']];
-const MODES = [['chat', '💬 Сөйлесу'], ['roleplay', '🎭 Рөлдік ойын'], ['grammar', '📖 Ереже сұрау'], ['check', '✅ Мәтінді тексеру']];
+const MODES = [['call', '📞 Қоңырау'], ['chat', '💬 Сөйлесу'], ['roleplay', '🎭 Рөлдік ойын'], ['grammar', '📖 Ереже сұрау'], ['check', '✅ Мәтінді тексеру']];
 const HINTS = { chat: ['I am fine, thank you!', 'I like music.', 'I work in Almaty.'], roleplay: ['Hello!', 'Can I have a coffee, please?', 'How much is it?'], grammar: ['am, is, are қашан қолданылады?', 'Past Simple деген не?', 'a мен an айырмашылығы'], check: ['I go to school yesterday.', 'She have two cat.'] };
 const T = { mode: 'chat', scen: 0, msgs: {}, busy: false };
 function greet(mode) {
@@ -960,6 +1080,7 @@ function greet(mode) {
 function tKey() { return T.mode === 'roleplay' ? 'roleplay:' + T.scen : T.mode; }
 function tMsgs() { const k = tKey(); if (!T.msgs[k]) T.msgs[k] = [{ role: 'ai', text: greet(T.mode), local: true }]; return T.msgs[k]; }
 function renderTeacher() {
+  if (T.mode === 'call') return renderCallIntro();
   let h = '<div class="hello">' + mascot('mascot', 'read') + '<div class="grow"><h2 style="margin:0">Ұстаз Барыс</h2><p class="muted small" style="margin:2px 0 0">Жеке ИИ-мұғалім: сөйлесу, рөлдік ойын, түсіндіру. Жеке мәлімет жазба 🔒</p></div></div>';
   h += '<div class="chips scroll" style="margin-bottom:10px">' + MODES.map(([k, n]) => '<button class="chip" data-m="' + k + '" aria-pressed="' + (T.mode === k) + '">' + n + '</button>').join('') + '</div>';
   if (T.mode === 'roleplay') h += '<div class="chips scroll" style="margin-bottom:10px">' + SCEN.map(([n], i) => '<button class="chip" data-sc="' + i + '" aria-pressed="' + (T.scen === i) + '">' + esc(n) + '</button>').join('') + '</div>';
@@ -982,11 +1103,62 @@ function renderTeacher() {
     try {
       const r = await ai({ mode: T.mode, level: level(), scenario: SCEN[T.scen][1], messages: ms.map(m => ({ role: m.role === 'me' ? 'user' : 'ai', text: m.text, local: m.local })) });
       ms.push({ role: 'ai', text: r || '…' });
-      S.chats = (S.chats || 0) + 1; checkBadges(); logDay('c');
+      S.chats = (S.chats || 0) + 1; checkBadges(); logDay('c'); qAdd('c');
       addXP(2); save(); $('#xp').textContent = S.xp; $('#streak').textContent = S.streak;
     } catch (err) { ms.push({ role: 'sys', text: aiErr(err), local: true }); }
     T.busy = false; drawChat();
   };
+}
+function renderCallIntro() {
+  let h = '<div class="chips scroll" style="margin-bottom:12px">' + MODES.map(([k, n]) => '<button class="chip" data-m="' + k + '" aria-pressed="' + (T.mode === k) + '">' + n + '</button>').join('') + '</div>';
+  h += '<div class="callCard">' + mascot('mascot callM', 'hello') + '<h2>Барысқа қоңырау шал</h2><p>Ағылшынша дауыстап сөйлес. Барыс саған дауыспен жауап береді, қателеріңді қазақша түсіндіреді.</p>' +
+    '<button class="btn b-ok wide" id="callGo">📞 Қоңырау шалу</button><p class="muted small" style="margin:8px 0 0">' + (SRC && !micOff ? 'Микрофонға рұқсат сұралады.' : 'Бұл телефонда микрофон жұмыс істемейді, сондықтан жазып жауап бересің.') + '</p></div>';
+  $('#tab-teacher').innerHTML = h;
+  $$('#tab-teacher [data-m]').forEach(b => b.onclick = () => { T.mode = b.dataset.m; renderTeacher(); });
+  $('#callGo').onclick = startCall;
+}
+function startCall() {
+  const msgs = [];
+  let alive = true, busy = false, counted = false;
+  const greetTxt = withName('Hello, {n}! It\'s Barys. How are you today?');
+  openOv('<div class="call"><div class="callTop"><small>📞 Барыс · <span id="cT">00:00</span></small></div>' + mascot('mascot callBig', 'hello') +
+    '<div class="cap2" id="cCap"></div><div class="cMe" id="cMe"></div>' +
+    '<div class="cCtrl">' + (SRC && !micOff ? '<button class="mic" id="cMic" aria-label="Сөйлеу">🎤</button>' : '<form id="cF" class="compose" style="width:100%"><input class="inp grow" id="cI" placeholder="Ағылшынша жаз…" aria-label="Жауап"><button class="btn b-sky">➤</button></form>') +
+    '<button class="hang" id="cEnd" aria-label="Қоңырауды аяқтау">📵</button></div><p class="muted small center" id="cHint">Микрофонды басып, ағылшынша жауап бер</p></div>', () => { alive = false; clearInterval(tm); });
+  const t0 = Date.now(); const tm = setInterval(() => { const s = Math.floor((Date.now() - t0) / 1000); const el = $('#cT'); if (el) el.textContent = pad(Math.floor(s / 60)) + ':' + pad(s % 60); }, 1000);
+  const big = () => $('.callBig');
+  function say(text) {
+    const lines = String(text).split('\n');
+    const en = lines.filter(l => !/[а-яёәғқңөұүһі]/i.test(l) && l.trim()).join(' ').replace(/[✏️💡✅]/g, '').trim();
+    $('#cCap').innerHTML = lines.map(l => /[а-яёәғқңөұүһі]/i.test(l) ? '<span class="kk">' + esc(l) + '</span>' : '<b>' + esc(l) + '</b>').join('<br>');
+    if (!en) return;
+    const b = big(); if (b) b.classList.add('talk');
+    speak(en, { end: () => { const b2 = big(); if (b2) b2.classList.remove('talk'); } });
+  }
+  async function send(text) {
+    if (!alive || busy || !text.trim()) return;
+    busy = true; $('#cMe').textContent = 'Сен: ' + text; $('#cCap').innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+    msgs.push({ role: 'user', text });
+    try {
+      const r = await ai({ mode: 'chat', level: level(), messages: [{ role: 'ai', text: greetTxt, local: true }].concat(msgs) });
+      msgs.push({ role: 'ai', text: r }); if (alive) say(r);
+      addXP(2); if (!counted) { counted = true; qAdd('call'); } save();
+    } catch (e) { $('#cCap').textContent = aiErr(e); }
+    busy = false;
+  }
+  setTimeout(() => say(greetTxt + '\n💡 Сәлем! Бұл Барыс. Бүгін қалайсың?'), 500);
+  $('#cEnd').onclick = () => { closeOv(); if (msgs.length) toast('📞 Қоңырау аяқталды. Жарайсың!'); };
+  const m = $('#cMic');
+  if (m) m.onclick = () => {
+    if (busy) return; try { speechSynthesis.cancel(); } catch (e) {}
+    m.classList.add('rec'); $('#cHint').textContent = 'Тыңдап тұрмын…';
+    recognize((err, alts) => {
+      m.classList.remove('rec'); $('#cHint').textContent = 'Микрофонды басып, ағылшынша жауап бер';
+      if (err) { if (err !== 'no-speech' && err !== 'aborted') { micOff = true; toast('Микрофон қолжетімсіз — жазып жауап бер'); closeOv(); startCall(); } else toast('Ештеңе естілмеді'); return; }
+      send(alts[0]);
+    });
+  };
+  const f = $('#cF'); if (f) f.onsubmit = e => { e.preventDefault(); const i = $('#cI'); const v = i.value; i.value = ''; send(v); };
 }
 function drawChat(typing) {
   const c = $('#chat'); if (!c) return;
@@ -1075,6 +1247,86 @@ function speedGame() {
   round();
 }
 
+/* ═════════════ Әңгімелер және «Тілмаш радиосы» ═════════════ */
+const LV4 = ['A0', 'A1', 'A2', 'B1'];
+const myLvIdx = () => { const l = level(); return Math.max(0, LV4.indexOf(l === 'A2+' ? 'A2' : l)); };
+function renderStories() {
+  let h = '<div class="hello">' + mascot('mascot', 'read') + '<div class="grow"><h2 style="margin:0">Әңгімелер мен радио</h2><p class="muted small" style="margin:2px 0 0">📖 Оқып тыңда немесе 📻 радио режимінде мәтінсіз тыңдап, түсінгеніңді тексер.</p></div></div>';
+  const done = Object.keys(S.stories).length;
+  h += '<div class="card row"><span class="emo" style="font-size:30px">🎧</span><div class="grow"><b>Оқылған әңгіме: ' + done + ' / ' + STORIES.length + '</b><div class="bar2" style="margin-top:6px"><i style="width:' + Math.round(done / Math.max(1, STORIES.length) * 100) + '%"></i></div></div></div>';
+  LV4.forEach((lv, li) => {
+    const ls = STORIES.filter(st => st.lv === lv); if (!ls.length) return;
+    const open = li <= myLvIdx();
+    h += '<h3 class="rlH">' + lv + (open ? '' : ' · 🔒') + '</h3><div class="stGrid">' + ls.map(st => {
+      const d = S.stories[st.id];
+      return '<div class="stCard' + (open ? '' : ' locked') + (d ? ' done' : '') + '"><span class="stI">' + st.icon + '</span><b>' + esc(st.title) + '</b><small class="muted">' + (d ? '✓ ' + d + '%' : st.lines.length + ' сөйлем') + '</small>' +
+        (open ? '<div class="stBtns"><button class="btn b-sky sm" data-st="' + st.id + '">📖 Оқу</button><button class="btn b-ghost sm" data-radio="' + st.id + '" aria-label="Радио режимі">📻</button></div>' : '<small class="muted">' + lv + ' деңгейінде ашылады</small>') + '</div>';
+    }).join('') + '</div>';
+  });
+  $('#tab-stories').innerHTML = h;
+  $$('#tab-stories [data-st]').forEach(b => b.onclick = () => playStory(STORIES.find(x => x.id === b.dataset.st), false));
+  $$('#tab-stories [data-radio]').forEach(b => b.onclick = () => playStory(STORIES.find(x => x.id === b.dataset.radio), true));
+}
+function storyQuiz(st) {
+  const sl = shuffle(st.lines.filter(l => { const n = toks(l[1]).length; return n >= 3 && n <= 10; })), sp = st.lines.map(l => [l[1], l[2]]);
+  const items = st.q.map(q => mk.quiz(q));
+  if (sl[0]) items.splice(1, 0, mk.dlisten(sl[0], st.lines, sl[0][0]));
+  if (sl[1]) items.push(mk.tiles([sl[1][1], sl[1][2]], sp));
+  if (sl[2]) items.push(mk.dlisten(sl[2], st.lines, sl[2][0]));
+  return items;
+}
+function playStory(st, radio) {
+  let playing = false, idx = -1, slow = false, showText = !radio, showKk = st.lv === 'A0';
+  const who = k => st.who[k] || st.who[0];
+  const solo = st.who.length === 1;
+  openOv('<div class="ovTop"><button class="x" id="sX" aria-label="Жабу">✕</button><div class="grow"><small class="muted">' + st.lv + (radio ? ' · 📻 Тілмаш радиосы' : ' · Әңгіме') + '</small><br><b>' + esc(st.title) + '</b></div><button class="chip" id="sKk" aria-pressed="' + showKk + '">Аударма</button></div>' +
+    '<div class="ovBody">' + (radio ? '<div class="radio">' + mascot('mascot radioM', 'read') + '<div class="wave" id="wave"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><p class="muted small" id="rPos">' + st.lines.length + ' сөйлем · құлақпен тыңдап түсінуге тырыс</p><button class="chip" id="sTx">Мәтінді көрсету</button></div>' : '') +
+    '<div class="dlg' + (solo ? ' solo' : '') + '" id="sDlg"' + (showText ? '' : ' hidden') + '>' + st.lines.map(([w, en, kk], i) => '<div class="dl ' + (solo || !w ? 'l' : 'r') + '" data-i="' + i + '"><span class="av">' + who(w)[1] + '</span><div class="db">' + (solo ? '' : '<small>' + esc(who(w)[0]) + '</small>') + '<b>' + esc(en) + '</b><span class="kk">' + esc(kk) + '</span></div></div>').join('') + '</div></div>' +
+    '<div class="ovFoot"><div class="row"><button class="btn b-ghost" id="sPlay" style="flex:none">▶</button><button class="btn b-ghost" id="sSlow" style="flex:none" aria-label="Баяу">🐢</button><button class="btn b-sky grow" id="sGo">Сұрақтарға өту</button></div></div>', () => { playing = false; });
+  const box = $('#sDlg'); box.classList.toggle('noKk', !showKk);
+  const wave = () => { const w = $('#wave'); if (w) w.classList.toggle('on', playing); };
+  const mark = i => $$('#sDlg .dl').forEach((x, k) => x.classList.toggle('on', k === i));
+  const setBtn = () => { const p = $('#sPlay'); if (p) p.textContent = playing ? '⏸' : '▶'; wave(); };
+  function playFrom(i) {
+    if (!playing || i >= st.lines.length) { playing = false; mark(-1); setBtn(); const rp = $('#rPos'); if (rp && i >= st.lines.length) rp.textContent = 'Тыңдап болдың! Енді сұрақтарға жауап бер.'; return; }
+    idx = i; mark(i); const rp = $('#rPos'); if (rp) rp.textContent = (i + 1) + ' / ' + st.lines.length;
+    const el = $$('#sDlg .dl')[i]; if (el && showText) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    speak(st.lines[i][1], { who: st.lines[i][0], slow, end: () => setTimeout(() => playFrom(i + 1), slow ? 600 : 380) });
+  }
+  $('#sPlay').onclick = () => { playing = !playing; setBtn(); if (playing) playFrom(idx < 0 || idx >= st.lines.length - 1 ? 0 : idx); else try { speechSynthesis.cancel(); } catch (e) {} };
+  $('#sSlow').onclick = () => { slow = !slow; $('#sSlow').classList.toggle('on', slow); toast(slow ? '🐢 Баяу оқиды' : 'Қалыпты жылдамдық'); };
+  $$('#sDlg .dl').forEach(el => el.onclick = () => { playing = false; setBtn(); const i = +el.dataset.i; idx = i; mark(i); speak(st.lines[i][1], { who: st.lines[i][0], slow }); });
+  $('#sKk').onclick = () => { showKk = !showKk; $('#sKk').setAttribute('aria-pressed', showKk); box.classList.toggle('noKk', !showKk); };
+  const tx = $('#sTx'); if (tx) tx.onclick = () => { showText = !showText; box.hidden = !showText; tx.textContent = showText ? 'Мәтінді жасыру' : 'Мәтінді көрсету'; };
+  $('#sX').onclick = closeOv;
+  $('#sGo').onclick = () => { playing = false; startLesson(storyQuiz(st), { kind: 'story', sid: st.id }); };
+  setTimeout(() => { if (hasTTS()) { playing = true; setBtn(); playFrom(0); } }, 500);
+}
+
+/* ═════════════ Апталық лига ═════════════ */
+async function loadLeague() {
+  const C = $('#lgCard'); if (!C) return;
+  try {
+    report();
+    await new Promise(r => setTimeout(r, 700));
+    const r = await post('/league', {});
+    const j = r && r.ok ? await r.json() : null;
+    if (!j) throw new Error('x');
+    const goal = Math.max(300, j.members * 150), pct = Math.min(100, Math.round(j.total / goal * 100));
+    let h = '<div class="row" style="justify-content:space-between"><h3 style="margin:0">🏆 Апталық лига</h3><button class="chip sm" id="lgT" aria-pressed="' + (S.lg !== false) + '">' + (S.lg !== false ? 'Қатысамын' : 'Қатыспаймын') + '</button></div>' +
+      '<p class="muted small" style="margin:4px 0 10px">Осы аптада ең көп XP жинағандар. Дүйсенбі сайын жаңадан басталады.</p>';
+    h += '<div class="team"><b>👨‍👩‍👧 Ортақ мақсат: ' + j.total + ' / ' + goal + ' XP</b><div class="bar2" style="margin-top:6px"><i style="width:' + pct + '%"></i></div><small class="muted">' + (pct >= 100 ? 'Мақсат орындалды! Бәріңе рахмет 🎉' : 'Барлық оқушы бірге жинайды') + '</small></div>';
+    h += j.list.length ? '<ol class="lg">' + j.list.map(x => '<li class="' + (x.me ? 'me' : '') + '"><span class="rk">' + (x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : x.rank) + '</span><span class="grow">' + esc(x.n || 'Оқушы') + (x.me ? ' (сен)' : '') + '</span><small class="muted">' + esc(x.lv || '') + '</small><b>' + x.wx + ' XP</b></li>').join('') + '</ol>' : '<p class="muted small">Бұл аптада әзірге ешкім жоқ. Бірінші бол! 🚀</p>';
+    if (j.bot) h += '<button class="btn b-sky wide" id="inv" style="margin-top:10px">🤝 Досыңды шақыр</button>';
+    C.innerHTML = h;
+    $('#lgT').onclick = () => { S.lg = S.lg === false; save(); report(); toast(S.lg ? 'Лигаға қосылдың 🏆' : 'Лигада енді көрсетілмейсің'); setTimeout(loadLeague, 600); };
+    const inv = $('#inv'); if (inv) inv.onclick = () => {
+      const url = 'https://t.me/share/url?url=' + encodeURIComponent('https://t.me/' + j.bot) + '&text=' + encodeURIComponent('Менімен бірге ағылшын тілін тегін үйрен! Тілмаш — қазақша түсіндіреді 🐆');
+      try { tg.openTelegramLink(url); } catch (e) { window.open(url, '_blank'); }
+    };
+  } catch (e) { C.innerHTML = '<h3>🏆 Апталық лига</h3><p class="muted small" style="margin:0">Лиганы жүктеу мүмкін болмады. Интернетті тексеріп, кейінірек қайта аш.</p>'; }
+}
+
 /* ═════════════ Профиль ═════════════ */
 const GOALS = [[10, '5 мин', 'Жеңіл'], [20, '10 мин', 'Қалыпты'], [30, '15 мин', 'Байыпты'], [50, '25 мин', 'Қарқынды']];
 const REMIND = [[8, '08:00'], [13, '13:00'], [19, '19:00'], [21, '21:00'], [-1, 'Өшіру']];
@@ -1082,6 +1334,9 @@ function renderMe() {
   const lv = level(), cur = lv === 'A2+' ? 'A2' : lv, fd = finishDate(cur);
   const n = nm();
   let h = '<div class="hello">' + mascot() + '<div class="grow"><h2 style="margin:0">' + esc(n || 'Профиль') + '</h2><p class="muted small" style="margin:2px 0 0">Деңгейің: <b>' + lv + '</b> · ' + (S.placed ? 'тест арқылы анықталған' : 'тест тапсырылмаған') + '</p><button class="linkBtn" id="editName" style="padding:0">Атымды өзгерту</button></div></div>';
+  const sc = score();
+  h += '<div class="card scoreC"><div class="row"><div class="scN">' + sc + '</div><div class="grow"><b>Тілмаш балы</b><p class="muted small" style="margin:2px 0 6px">1-ден 160-қа дейін. Қазіргі деңгейге сәйкес: <b>' + scoreLv(sc) + '</b></p><div class="bar2"><i style="width:' + Math.round(sc / 160 * 100) + '%"></i></div></div></div></div>';
+  if (tg && API) h += '<div class="card" id="lgCard"><h3>🏆 Апталық лига</h3><p class="muted small" style="margin:0">Жүктеліп жатыр…</p></div>';
   h += '<div class="stats" style="margin-bottom:12px"><div class="stat"><small>Серия</small><b>🔥 ' + S.streak + '</b></div><div class="stat"><small>Жалпы XP</small><b>' + S.xp + '</b></div><div class="stat"><small>Сөздер</small><b>' + learned().length + '</b></div></div>';
 
   h += '<div class="card"><h3>📅 Оқу жоспарым</h3><p class="small" style="margin:0 0 8px">' + (fd ? 'Осы қарқынмен <b>' + cur + '</b> деңгейін шамамен <b>' + fmtDate(fd) + '</b> күні бітіресің.' : 'Барлық деңгей аяқталды! 🏆') + '</p>' +
@@ -1106,16 +1361,19 @@ function renderMe() {
   const mx = Math.max(S.goal, ...days.map(d => S.daily[dayKey(d)] || 0));
   h += '<div class="card"><h3>Осы аптадағы XP</h3><div class="week">' + days.map((d, i) => { const v = S.daily[dayKey(d)] || 0; return '<div class="' + (i === 6 ? 'today' : '') + '"><b style="color:var(--ink)">' + (v || '') + '</b><span style="height:' + Math.round(v / mx * 80) + '%"></span>' + WD[d.getDay()] + '</div>'; }).join('') + '</div></div>';
 
+  h += '<div class="card row"><div class="grow"><h3>🔊 Дыбыс эффектілері</h3><p class="muted small" style="margin:0">Дұрыс не қате жауап бергенде шығатын дыбыстар</p></div><button class="chip" id="sfxT" aria-pressed="' + (S.sfx !== false) + '">' + (S.sfx !== false ? 'Қосулы' : 'Өшірулі') + '</button></div>';
   if (tg && API) h += '<div class="card"><h3>🔔 Еске салу уақыты</h3><p class="muted small" style="margin:0 0 8px">Бот саған күн сайын осы уақытта (Алматы уақыты) еске салады.</p><div class="chips">' + REMIND.map(([v, t]) => '<button class="chip" data-rm="' + v + '" aria-pressed="' + (S.remind === v) + '">' + t + '</button>').join('') + '</div></div>';
 
   h += '<div class="card"><h3>Белгілер · ' + BADGES.filter(b => S.badges[b[0]]).length + '/' + BADGES.length + '</h3><div class="badges">' + BADGES.map(([id, e, nn]) => '<div class="badge ' + (S.badges[id] ? '' : 'off') + '"><span class="emo">' + e + '</span>' + esc(nn) + '</div>').join('') + '</div></div>';
-  h += '<div class="card pro"><h3>Бәрі тегін, мәңгі</h3><ul class="feat"><li>Шексіз жүрек — қателессең де сабақ тоқтамайды</li><li>Жарнамасыз, жазылымсыз</li><li>Ережелердің бәрі ашық, қазақша</li><li>Диалогтар және сөйлеу жаттығулары</li><li>«Неге?» — ИИ қатеңді түсіндіреді</li><li>ИИ-мұғаліммен сөйлесу және рөлдік ойын</li><li>Деңгей емтиханы және сертификат</li><li>Прогресс Telegram бұлтында сақталады</li></ul></div>';
+  h += '<div class="card pro"><h3>Бәрі тегін, мәңгі</h3><ul class="feat"><li>Шексіз жүрек — қателессең де сабақ тоқтамайды</li><li>Жарнамасыз, жазылымсыз</li><li>Ережелердің бәрі ашық, қазақша</li><li>Диалогтар, 20 әңгіме және «Тілмаш радиосы»</li><li>Барыспен дауыстап сөйлесу (қоңырау)</li><li>Апталық лига және ортақ мақсат</li><li>«Неге?» — ИИ қатеңді түсіндіреді</li><li>ИИ-мұғаліммен сөйлесу және рөлдік ойын</li><li>Деңгей емтиханы және сертификат</li><li>Прогресс Telegram бұлтында сақталады</li></ul></div>';
   h += '<div class="row" style="justify-content:space-between;margin:6px 0 20px"><button class="linkBtn" id="replace">Деңгейді қайта анықтау</button><button class="linkBtn" id="reset">Прогресті өшіру</button></div>';
   $('#tab-me').innerHTML = h;
   $$('#tab-me [data-g]').forEach(b => b.onclick = () => { S.goal = +b.dataset.g; save(); renderMe(); });
   $$('#tab-me [data-cert]').forEach(b => b.onclick = () => showCert(b.dataset.cert));
   $$('#tab-me [data-rm]').forEach(b => b.onclick = () => { S.remind = +b.dataset.rm; save(); post('/prefs', { h: S.remind }); toast(S.remind < 0 ? '🔕 Еске салу өшірілді' : '🔔 Күн сайын ' + pad(S.remind) + ':00-де еске саламын'); renderMe(); });
   $('#editName').onclick = () => askName(true);
+  loadLeague();
+  $('#sfxT').onclick = () => { S.sfx = S.sfx === false; save(); if (S.sfx) sfx('ok'); renderMe(); };
   $('#replace').onclick = () => placement(true);
   let armed = false;
   $('#reset').onclick = () => {
@@ -1208,6 +1466,7 @@ function runTest() {
 
 /* ═════════════ Іске қосу ═════════════ */
 function boot() {
+  try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {}); } catch (e) {}
   checkStreak();
   const firstToday = S.lastOpen !== dayKey();
   renderAll();

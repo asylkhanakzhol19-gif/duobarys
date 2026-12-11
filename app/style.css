@@ -7,7 +7,7 @@
 .screens{padding-top:14px;padding-bottom:calc(96px + var(--safeB))}
 
 /* ── Төменгі табтар ── */
-.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--card);border-top:2px solid var(--line);padding:4px max(8px,calc(50vw - 280px)) calc(4px + var(--safeB))}
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:20;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:2px solid var(--line);padding:4px max(8px,calc(50vw - 280px)) calc(4px + var(--safeB))}
 .tabs button{display:flex;flex-direction:column;align-items:center;gap:0;font-size:12px;font-weight:800;color:var(--mut);padding:6px 0;border-radius:14px}
 .tabs button span{font-size:22px;line-height:1.2;filter:grayscale(.7);opacity:.75}
 .tabs button[aria-current=page]{color:var(--sky);background:var(--card2)}
@@ -268,7 +268,7 @@ textarea.inp{min-height:110px;resize:vertical}
 .selfSay{display:flex;gap:12px;align-items:center;background:var(--card2);border-radius:18px;padding:12px;font-weight:700}
 .selfSay p{margin:0}
 /* Сөздік: бөлімдер */
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card2);border-radius:16px;padding:4px;margin-bottom:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:var(--card2);border-radius:16px;padding:4px;margin-bottom:14px}
 .seg button{border-radius:12px;font-weight:900;color:var(--mut);min-height:42px}
 .seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 2px 0 var(--line)}
 .rlH{margin:16px 0 8px}
@@ -310,3 +310,72 @@ img.mascot{object-fit:contain;user-select:none;-webkit-user-drag:none}
 .cert .cM{width:110px;height:110px;display:block;margin:4px auto}
 .uImg{display:block;width:100%;max-height:260px;object-fit:cover;border-radius:18px;margin-bottom:12px}
 .scene .uImg{width:auto;max-width:78%;max-height:52%;object-fit:contain;margin:6px auto}
+
+/* Сөз пакеттері */
+.wcard{background:var(--card);border:2px solid var(--line);border-radius:24px;padding:24px 16px;text-align:center;display:flex;flex-direction:column;gap:6px;align-items:center;margin-bottom:12px}
+.wcard .emo{font-size:54px}.wcard b{font-size:32px;font-weight:900}.wcard .kk{font-size:20px;font-weight:700;color:var(--mut);margin-bottom:8px}
+.pack{align-items:center}.pack .btn{flex:none;min-width:112px}
+.tagS{font-size:12px;background:var(--gold);color:#3b2a00;border-radius:8px;padding:2px 8px;vertical-align:middle}
+.seg button{font-size:14px}
+
+/* ═════════ Дыбыс, анимация, тапсырмалар, қоңырау ═════════ */
+.ovFoot.ok,.ovFoot.bad{position:relative}
+.fbM{position:absolute;right:12px;top:-58px;width:76px;height:76px;object-fit:contain;animation:fbPop .45s cubic-bezier(.2,1.6,.4,1) both;pointer-events:none}
+@keyframes fbPop{0%{transform:translateY(30px) scale(.4);opacity:0}100%{transform:none;opacity:1}}
+.opt.good{animation:goodPop .4s cubic-bezier(.2,1.6,.4,1)}
+@keyframes goodPop{40%{transform:scale(1.06)}}
+.shake{animation:shake .38s}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.prog i.glow{box-shadow:0 0 0 0 rgba(255,200,61,.9);animation:glow .7s}
+@keyframes glow{0%{filter:brightness(1.6);box-shadow:0 0 14px 4px rgba(255,200,61,.8)}100%{filter:none;box-shadow:none}}
+.comboPop{position:fixed;left:50%;top:22%;transform:translateX(-50%);z-index:200;background:linear-gradient(135deg,#ff9f1c,#ef4b4f);color:#fff;font-weight:900;font-size:24px;padding:12px 22px;border-radius:20px;box-shadow:0 10px 30px rgba(239,75,79,.4);animation:comboA 1.5s both;pointer-events:none}
+@keyframes comboA{0%{transform:translate(-50%,20px) scale(.5);opacity:0}15%{transform:translate(-50%,0) scale(1.12);opacity:1}30%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{transform:translate(-50%,-30px);opacity:0}}
+.qst{display:flex;align-items:center;gap:8px;width:100%;text-align:left;padding:5px 0;font-weight:700;font-size:14px}
+.qst .ck{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--card2);flex:none}
+.qst.ok .ck{background:var(--ok);color:#fff;font-weight:900}
+.qst .qt{display:block;line-height:1.2}.qst small{color:var(--mut);font-weight:800;flex:none}
+.qb{display:block;height:7px;border-radius:9px;background:var(--card2);margin-top:4px;overflow:hidden}.qb i{display:block;height:100%;background:var(--gold);border-radius:9px;transition:width .5s}
+.qst.ok .qb i{background:var(--ok)}
+.chest{width:100%;margin-top:8px;border-radius:14px;padding:8px;font-weight:900;font-size:14px;background:var(--card2);color:var(--mut)}
+.chest.ready{background:linear-gradient(135deg,#ffc83d,#ff9f1c);color:#3b2a00;animation:pulse 1.2s infinite;box-shadow:0 4px 0 #c98a00}
+.chest.open{background:light-dark(#e6f7ee,#14301f);color:var(--ok)}
+.micSm{position:absolute;right:16px;top:10px;width:46px;height:46px;border-radius:50%;background:var(--card2);font-size:22px;box-shadow:0 3px 0 var(--line)}
+.micSm.rec{background:var(--bad);animation:pulse 1s infinite}
+#lB{position:relative}
+.scoreC{background:linear-gradient(135deg,light-dark(#eef9fc,#10262e),light-dark(#fff8e1,#26220f))}
+.scN{width:70px;height:70px;border-radius:20px;background:var(--sky);color:#fff;font-size:28px;font-weight:900;display:grid;place-items:center;flex:none;box-shadow:0 4px 0 var(--skyD)}
+.callCard{text-align:center;background:linear-gradient(160deg,#00afca,#0b6e86);color:#fff;border-radius:26px;padding:20px 18px}
+.callCard p{opacity:.92;font-weight:600}.callCard .muted{color:#e2f6fb}
+.callM{width:170px!important;height:170px!important;filter:drop-shadow(0 8px 14px rgba(0,0,0,.25))}
+.call{min-height:100%;display:flex;flex-direction:column;align-items:center;gap:10px;padding:14px 4px 10px;text-align:center}
+.callTop small{font-weight:800;color:var(--mut)}
+.callBig{width:220px!important;height:220px!important;transition:transform .2s}
+.callBig.talk{animation:talk .5s ease-in-out infinite}
+@keyframes talk{50%{transform:translateY(-6px) scale(1.03)}}
+.cap2{min-height:70px;font-size:18px;line-height:1.4;padding:0 6px}.cap2 .kk{color:var(--mut);font-size:15px;font-weight:600}
+.cMe{color:var(--sky);font-weight:800;min-height:22px}
+.cCtrl{display:flex;align-items:center;justify-content:center;gap:22px;width:100%;margin-top:auto}
+.hang{width:64px;height:64px;border-radius:50%;background:var(--bad);font-size:26px;box-shadow:0 5px 0 #b93034}
+
+/* ═════════ Әңгімелер, радио, лига ═════════ */
+.btn.sm{min-height:40px;padding:6px 12px;font-size:14px}
+.stGrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:6px}
+.stCard{background:var(--card);border:2px solid var(--line);border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:3px;box-shadow:0 3px 0 var(--line)}
+.stCard .stI{font-size:34px}.stCard b{font-size:15px;line-height:1.2}
+.stCard.done{border-color:var(--ok)}.stCard.locked{opacity:.5}
+.stBtns{display:flex;gap:6px;margin-top:8px}.stBtns .b-sky{flex:1}
+.dlg.solo .dl .av{display:none}.dlg.solo .db{max-width:100%}
+.radio{display:flex;flex-direction:column;align-items:center;gap:8px;margin-bottom:12px;text-align:center}
+.radioM{width:150px!important;height:150px!important}
+.wave{display:flex;gap:5px;align-items:flex-end;height:34px}
+.wave i{width:6px;height:8px;border-radius:4px;background:var(--sky);transition:height .2s}
+.wave.on i{animation:wv 1s ease-in-out infinite}
+.wave.on i:nth-child(2){animation-delay:.1s}.wave.on i:nth-child(3){animation-delay:.2s}.wave.on i:nth-child(4){animation-delay:.3s}.wave.on i:nth-child(5){animation-delay:.4s}.wave.on i:nth-child(6){animation-delay:.5s}.wave.on i:nth-child(7){animation-delay:.6s}
+@keyframes wv{50%{height:32px}}
+#sSlow.on{background:var(--sky);color:#fff}
+.team{background:var(--card2);border-radius:16px;padding:10px 12px;margin-bottom:10px}
+.lg{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.lg li{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:12px;font-weight:700}
+.lg li.me{background:light-dark(#fff1c4,#3a3110)}
+.lg .rk{width:28px;text-align:center;font-weight:900}
+.tabs button{font-size:12px}
